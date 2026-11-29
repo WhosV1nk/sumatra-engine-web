@@ -33,13 +33,14 @@ Base path `/api/v1`. The schemas live in `backend/app/schemas.py` and are mirror
 | `POST /simulations/{id}/faults` | body `{fault_id}`. Injects at the current sim time | M3 |
 | `DELETE /simulations/{id}/faults/{fault_id}` | clears a fault | M3 |
 | WS `/ws/vehicles/{id}/state` | event stream (below) | M2 |
-| `GET /incidents?vehicle_id=&status=&limit=&offset=` | `IncidentSummary[]`, newest first; `X-Total-Count` header | M5 |
+| `GET /incidents?q=&classification=&severity=&status=&vehicle_id=&sort=&order=&limit=&offset=` | `IncidentSummary[]`; `X-Total-Count` header. `sort` ∈ timestamp, incident_id, severity, classification, status | M5 / M6 |
 | `GET /incidents/{id}` | `Incident`: record, metrics, summary, uncertainty, damage, occupants, timeline | M5 |
 | `PATCH /incidents/{id}` | body `{status}`: new · under_review · completed · archived | M5 |
 | `GET /incidents/{id}/timeline` · `/damage` · `/occupants` | sub-resources | M5 |
 | `GET /incidents/{id}/replay` | `ReplayData`: 100 Hz columnar sensors, poses and markers on the event-relative clock | M5 |
 | `GET /incidents/{id}/signals?sensor_ids=a,b&from_ms=&to_ms=` | `IncidentSignals` window | M5 |
-| delete simulated incidents, export | — | M6 |
+| `DELETE /incidents/{id}` | 204; simulated records only (403 otherwise); 409 while it is the vehicle's active post-event incident | M6 |
+| `GET /incidents/{id}/export?format=json\|csv` | download: JSON (incident + replay + disclaimer) or CSV (pose, numeric sensors with units, GPS) | M6 |
 
 Unknown vehicle, component, sensor, simulation, anomaly or fault IDs return 404.
 

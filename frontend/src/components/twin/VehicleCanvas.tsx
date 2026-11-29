@@ -7,6 +7,8 @@ import { CameraControls, ContactShadows, Grid, Html } from "@react-three/drei";
 import { useApp } from "@/lib/store";
 import { CAMERA_PRESETS } from "./camera";
 import { VehicleModel } from "./VehicleModel";
+import { ReplayRig } from "./ReplayRig";
+import { TwinModeContext, type TwinMode } from "./mode";
 
 const VEHICLE_RADIUS = 2.5; // bounding sphere of the vehicle, metres
 
@@ -54,8 +56,15 @@ function HoverLabel({ point }: { point: THREE.Vector3 | null }) {
   );
 }
 
-export default function VehicleCanvas({ interactive = true }: { interactive?: boolean }) {
+export default function VehicleCanvas({
+  interactive = true,
+  mode = "live",
+}: {
+  interactive?: boolean;
+  mode?: TwinMode;
+}) {
   const [hoverPoint, setHoverPoint] = useState<THREE.Vector3 | null>(null);
+  const ground = useRef<THREE.Mesh>(null);
   const select = useApp((s) => s.selectComponent);
 
   useEffect(() => {
@@ -86,11 +95,20 @@ export default function VehicleCanvas({ interactive = true }: { interactive?: bo
       <directionalLight position={[-6, 4, -5]} intensity={0.6} color="#9fb4cc" />
       <directionalLight position={[0, 3, 8]} intensity={0.35} />
 
-      <VehicleModel onHoverPoint={(_, p) => setHoverPoint(p ?? null)} />
+      <TwinModeContext.Provider value={mode}>
+        {mode === "replay" ? (
+          <ReplayRig ground={ground}>
+            <VehicleModel onHoverPoint={(_, p) => setHoverPoint(p ?? null)} />
+          </ReplayRig>
+        ) : (
+          <VehicleModel onHoverPoint={(_, p) => setHoverPoint(p ?? null)} />
+        )}
+      </TwinModeContext.Provider>
       <HoverLabel point={hoverPoint} />
 
       <ContactShadows position={[0, 0.001, 0]} opacity={0.55} scale={9} blur={2.4} far={2} resolution={512} />
       <Grid
+        ref={ground}
         position={[0, 0, 0]}
         args={[30, 30]}
         cellSize={0.5}

@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { TwinModeContext } from "./mode";
+import { useReplay } from "@/lib/replayStore";
 import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
 import { componentByNode, healthFor, useApp } from "@/lib/store";
@@ -79,7 +81,16 @@ export function Part({
       ? (s.activeIncident?.damage.find((d) => d.component_id === component.component_id)?.category ?? "none")
       : "none",
   );
-  const overlay = useApp((s) => s.overlay);
+  const twinMode = useContext(TwinModeContext);
+  // replay: damage from the replayed incident, visible once the clock passes the impact
+  const replayDamage = useReplay((s) => {
+    if (twinMode !== "replay" || !component || !s.data) return "none";
+    if (s.cursor * 1000 < s.data.damage_applied_offset_ms) return "none";
+    return s.data.damage.find((d) => d.component_id === component.component_id)?.category ?? "none";
+  });
+  const replayOverlay = useReplay((s) => s.overlay);
+  const liveOverlay = useApp((s) => s.overlay);
+  const overlay = twinMode === "replay" ? replayOverlay : liveOverlay;
   const xray = useApp((s) => s.xray);
   const selectedId = useApp((s) => s.selectedComponentId);
   const hoveredId = useApp((s) => s.hoveredComponentId);
@@ -101,8 +112,9 @@ export function Part({
       overlayColor = new THREE.Color(STATUS_META[status ?? "unknown"].hex);
       overlayStrength = OVERLAY_STRENGTH[status ?? "unknown"];
     } else if (selectable && overlay === "damage") {
-      overlayColor = new THREE.Color(DAMAGE_META[damage].hex);
-      overlayStrength = damage === "none" ? 0.6 : 1;
+      const cat = twinMode === "replay" ? replayDamage : damage;
+      overlayColor = new THREE.Color(DAMAGE_META[cat].hex);
+      overlayStrength = cat === "none" ? 0.6 : 1;
     } else if (selectable && overlay === "risk") {
       overlayColor = new THREE.Color(risk === "none" ? "#3a4048" : RISK_META[risk].hex);
       overlayStrength = risk === "none" ? 0.6 : risk === "low" ? 0.5 : 1;
@@ -120,7 +132,20 @@ export function Part({
       emissiveColor: isSelected || !overlayColor ? ACCENT : overlayColor,
       ghost,
     };
-  }, [overlay, status, sensorStatus, worstAnomaly, risk, damage, isSelected, isHovered, ghost, selectable]);
+  }, [
+    overlay,
+    status,
+    sensorStatus,
+    worstAnomaly,
+    risk,
+    damage,
+    replayDamage,
+    twinMode,
+    isSelected,
+    isHovered,
+    ghost,
+    selectable,
+  ]);
 
   // Ghosted (x-ray) panels must not swallow clicks meant for internal components.
   const group = useRef<THREE.Group>(null);

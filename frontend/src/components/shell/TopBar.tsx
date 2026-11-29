@@ -94,7 +94,7 @@ export function TopBar() {
         )}
         {vehicleState?.active_incident_id && (
           <Link
-            href="/simulator"
+            href={`/incidents/${vehicleState.active_incident_id}`}
             className="flex items-center gap-1.5 rounded border border-critical/50 bg-critical/10 px-2 py-0.5 text-[11px] font-medium text-critical"
             title="Vehicle in post-event state"
           >

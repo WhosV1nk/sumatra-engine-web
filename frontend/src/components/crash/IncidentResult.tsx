@@ -15,30 +15,12 @@ import {
 } from "recharts";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/store";
-import { DAMAGE_META, OCCUPANT_META } from "@/lib/status";
 import { SimBadge } from "@/components/ui/SimBadge";
-import type { DamageCategory, Incident, IncidentSignals, SeatId } from "@/lib/types";
+import { DamageList, PassengerGrid, Tile } from "@/components/incident/Panels";
+import type { DamageCategory, Incident, IncidentSignals } from "@/lib/types";
 
 const G = 9.81;
-const SEAT_LABEL: Record<SeatId, string> = {
-  driver: "Driver",
-  front_passenger: "Front passenger",
-  rear_left: "Rear left",
-  rear_right: "Rear right",
-};
 const SEV_HEX = { low: "#d6b33a", medium: "#e0823d", high: "#e5534b" } as const;
-
-function Tile({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  return (
-    <div className="rounded-md border border-line bg-surface-elevated/40 px-3 py-2">
-      <div className="text-[10px] tracking-[0.12em] text-fg-3 uppercase">{label}</div>
-      <div className="num mt-0.5 text-lg">
-        {value}
-        {unit && <span className="ml-1 text-[11px] text-fg-3">{unit}</span>}
-      </div>
-    </div>
-  );
-}
 
 /** Acceleration around event zero (in g), from the stored replay signals. */
 function PulseChart({ incident }: { incident: Incident }) {
@@ -136,10 +118,8 @@ function PulseChart({ incident }: { incident: Incident }) {
 
 export function IncidentResult({ incident }: { incident: Incident }) {
   const router = useRouter();
-  const components = useApp((s) => s.components);
   const setOverlay = useApp((s) => s.setOverlay);
   const selectComponent = useApp((s) => s.selectComponent);
-  const nameOf = (id: string) => components.find((c) => c.component_id === id)?.name ?? id;
   const m = incident.metrics;
   const rollover = incident.classification === "rollover";
   const order: DamageCategory[] = ["severe", "moderate", "minor"];
@@ -201,9 +181,12 @@ export function IncidentResult({ incident }: { incident: Incident }) {
           >
             View damage on twin →
           </button>
-          <span className="self-center text-[11px] text-fg-3">
-            Full incident analysis and replay arrive in Milestone 6.
-          </span>
+          <button
+            onClick={() => router.push(`/incidents/${incident.incident_id}`)}
+            className="rounded-md border border-line bg-surface-elevated px-3 py-1.5 text-[12px] text-fg-2 hover:text-fg"
+          >
+            Open incident analysis & replay →
+          </button>
         </div>
       </section>
 
@@ -212,77 +195,14 @@ export function IncidentResult({ incident }: { incident: Incident }) {
           <h3 className="mb-2 text-[11px] font-semibold tracking-[0.12em] text-fg-2 uppercase">
             Damage assessment · {damaged.length} components
           </h3>
-          {damaged.length ? (
-            <ul className="space-y-1">
-              {damaged.map((d) => (
-                <li
-                  key={d.component_id}
-                  className="rounded bg-surface-elevated/50 px-2.5 py-1.5"
-                  title={d.explanation}
-                >
-                  <div className="flex items-center gap-2 text-[12px]">
-                    <span className="flex-1">{nameOf(d.component_id)}</span>
-                    <span className="text-[10px] text-fg-3">{d.zone}</span>
-                    <span
-                      className="w-20 rounded border px-1.5 py-px text-center text-[11px] font-medium"
-                      style={{
-                        color: DAMAGE_META[d.category].hex,
-                        borderColor: `${DAMAGE_META[d.category].hex}55`,
-                      }}
-                    >
-                      {DAMAGE_META[d.category].label}
-                    </span>
-                    <span className="num w-10 text-right text-[11px] text-fg-3">
-                      {Math.round(d.confidence * 100)}%
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-[12px] text-fg-3">No components above the minor-damage threshold.</p>
-          )}
-          <p className="mt-2 text-[11px] text-fg-3">
-            Scenario-based estimates (zone × measured intensity), not a structural calculation. Percent =
-            confidence.
-          </p>
+          <DamageList damage={incident.damage} />
         </section>
 
         <section className="rounded-lg border border-line bg-surface p-4">
           <h3 className="mb-2 text-[11px] font-semibold tracking-[0.12em] text-fg-2 uppercase">
             Passenger assessment
           </h3>
-          <div className="grid grid-cols-2 gap-2">
-            {incident.occupants.map((o) => {
-              const meta = OCCUPANT_META[o.assessment];
-              return (
-                <div
-                  key={o.seat_id}
-                  className="rounded-md border border-line p-2.5"
-                  style={{ borderColor: `${meta.hex}55` }}
-                >
-                  <div className="flex items-center justify-between text-[12px]">
-                    <span className="font-medium">{SEAT_LABEL[o.seat_id]}</span>
-                    <span className="text-[10px] text-fg-3">{o.occupancy}</span>
-                  </div>
-                  <div className="mt-1 text-[11px] font-medium" style={{ color: meta.hex }}>
-                    {meta.label}
-                  </div>
-                  <p className="mt-1 text-[11px] leading-snug text-fg-2">{o.message}</p>
-                  {o.occupancy === "occupied" && (
-                    <p className="num mt-1 text-[10px] text-fg-3">
-                      belt {o.seatbelt}
-                      {o.evidence.impact_side ? ` · ${o.evidence.impact_side} side` : ""} · confidence{" "}
-                      {Math.round(o.confidence * 100)}%
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <p className="mt-2 text-[11px] text-fg-3">
-            Derived from simulated occupancy, belt state and crash dynamics. Not a medical assessment.
-          </p>
+          <PassengerGrid occupants={incident.occupants} />
         </section>
       </div>
 

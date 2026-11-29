@@ -2,9 +2,9 @@
 
 Internal engineering web platform. **V1 is simulation-only. No real vehicle data.**
 
-Status: **Milestone 5 (Crash Simulator) complete.** Milestone notes:
+Status: **Milestone 6 (Incident Analysis) complete.** Milestone notes:
 [sprint-1](docs/sprint-1.md) · [milestone-2](docs/milestone-2.md) · [milestone-3](docs/milestone-3.md) ·
-[milestone-4](docs/milestone-4.md) · [milestone-5](docs/milestone-5.md).
+[milestone-4](docs/milestone-4.md) · [milestone-5](docs/milestone-5.md) · [milestone-6](docs/milestone-6.md).
 
 ## Layout
 
@@ -28,6 +28,8 @@ frontend/   Next.js 16 · React 19 · TypeScript strict · Tailwind 4 · React T
   src/components/health/         anomaly detail/evidence, fault injection panel
   src/components/maintenance/    forecast charts, recommendation cards
   src/components/crash/          scenario form, state machine, incident result
+  src/components/incident/       incident analysis, replay controls, synced charts, shared panels
+  src/lib/replay*.ts             replay clock/sampling (unit-tested) and the separate replay store
   src/components/shell/          sidebar, top bar, data bootstrap
   src/lib/                       types (mirror of schemas.py), API client, store, status colours
 docs/       sprint notes, component mapping, API contract
@@ -62,7 +64,13 @@ cd backend; .venv\Scripts\python -m pytest; .venv\Scripts\ruff check app tests
 ```
 
 ```powershell
-cd frontend; npx tsc --noEmit; npm run lint
+cd frontend; npx tsc --noEmit; npm run lint; npm test
+```
+
+Production build check:
+
+```powershell
+cd frontend; npm run build
 ```
 
 ## Ground rules (PRD Part VII)

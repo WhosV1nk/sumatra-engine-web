@@ -167,8 +167,8 @@ export default function OverviewPage() {
         <Card
           title="Recent incident"
           action={
-            <Link href="/simulator" className="text-[12px] text-accent hover:underline">
-              Simulator →
+            <Link href="/history" className="text-[12px] text-accent hover:underline">
+              History →
             </Link>
           }
         >
@@ -284,7 +284,10 @@ function RecentIncident() {
   if (inc === undefined) return <div className="h-10 animate-pulse rounded bg-surface-elevated" />;
   if (!inc) return <EmptyState title="No incident history" hint="Run a scenario in the crash simulator." />;
   return (
-    <Link href="/simulator" className="block rounded px-2 py-1.5 hover:bg-surface-elevated">
+    <Link
+      href={`/incidents/${inc.incident_id}`}
+      className="block rounded px-2 py-1.5 hover:bg-surface-elevated"
+    >
       <div className="flex items-center gap-2 text-[13px]">
         <span className="num font-medium">{inc.incident_id}</span>
         <span className="text-fg-2">{inc.classification.replace("_", " ")}</span>

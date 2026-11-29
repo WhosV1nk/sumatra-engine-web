@@ -40,10 +40,16 @@ class ModelErrorBoundary extends ReactComponent<{ children: ReactNode }, { error
   }
 }
 
-export function TwinViewport({ interactive = true }: { interactive?: boolean }) {
+export function TwinViewport({
+  interactive = true,
+  mode = "live",
+}: {
+  interactive?: boolean;
+  mode?: "live" | "replay";
+}) {
   return (
     <ModelErrorBoundary>
-      <VehicleCanvas interactive={interactive} />
+      <VehicleCanvas interactive={interactive} mode={mode} />
     </ModelErrorBoundary>
   );
 }

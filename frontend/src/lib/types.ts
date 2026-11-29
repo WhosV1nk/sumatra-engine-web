@@ -425,6 +425,30 @@ export interface Incident extends IncidentSummary {
   timeline: IncidentEvent[];
 }
 
+export interface Pose {
+  t: number; // event-relative seconds
+  x: number;
+  y: number;
+  heading_deg: number;
+  roll_deg: number;
+  pitch_deg: number;
+  speed_kmh: number;
+}
+
+/** PRD §14.1 replay dataset: columnar samples on the shared event-relative clock. */
+export interface ReplayData {
+  incident_id: string;
+  sample_rate_hz: number;
+  t: number[];
+  sensors: Record<string, SensorValue[]>;
+  units: Record<string, string>;
+  poses: Pose[];
+  markers: IncidentEvent[];
+  damage_applied_offset_ms: number;
+  damage: DamageAssessment[];
+  occupants: OccupantAssessment[];
+}
+
 export interface IncidentSignals {
   incident_id: string;
   sample_rate_hz: number;

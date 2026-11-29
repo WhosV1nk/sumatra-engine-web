@@ -1,9 +1,12 @@
 import asyncio
+import csv
+import io
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -29,6 +32,7 @@ from .schemas import (
     CrashConfig,
     CrashCreate,
     CrashScenarioType,
+    CrashSeverity,
     CrashSimulationInfo,
     DamageAssessment,
     FaultInfo,
@@ -38,6 +42,7 @@ from .schemas import (
     Incident,
     IncidentEvent,
     IncidentSignals,
+    IncidentStatus,
     IncidentSummary,
     IncidentUpdate,
     IndicatorForecast,
@@ -60,7 +65,7 @@ from .sim.engine import FAULTS, SIM_VERSION
 from .sim.live import LiveSimulation, PostEventError
 from .store import get_store
 
-API_VERSION = "1.4.0-m5"
+API_VERSION = "1.5.0-m6"
 
 
 @lru_cache
@@ -450,13 +455,83 @@ def _incident(incident_id: str) -> Incident:
 def list_incidents(
     response: Response,
     vehicle_id: str | None = None,
-    status: str | None = None,
+    status: IncidentStatus | None = None,
+    classification: CrashScenarioType | None = None,
+    severity: CrashSeverity | None = None,
+    q: Annotated[str | None, Query(max_length=64)] = None,
+    sort: Literal["timestamp", "incident_id", "severity", "classification", "status"] = "timestamp",
+    order: Literal["asc", "desc"] = "desc",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    items, total = get_store().list(vehicle_id, status, limit, offset)
+    items, total = get_store().list(
+        vehicle_id,
+        status.value if status else None,
+        limit,
+        offset,
+        q=q,
+        classification=classification.value if classification else None,
+        severity=severity.value if severity else None,
+        sort=sort,
+        order=order,
+    )
     response.headers["X-Total-Count"] = str(total)
     return items
+
+
+@api.delete("/incidents/{incident_id}", status_code=204)
+async def delete_incident(incident_id: str, live: Live):
+    # TODO(auth): restrict to Engineer/Administrator roles once auth lands (PRD §16.2).
+    inc = _incident(incident_id)
+    if inc.source != "simulation":
+        raise HTTPException(403, "only simulated incident records can be deleted")
+    if live.incident_id == incident_id:
+        raise HTTPException(409, "this incident is the vehicle's active post-event state; reset the vehicle first")
+    get_store().delete(incident_id)
+    return Response(status_code=204)
+
+
+@api.get("/incidents/{incident_id}/export")
+def export_incident(incident_id: str, format: Literal["json", "csv"] = "json"):
+    inc = _incident(incident_id)
+    replay = get_store().replay(incident_id)
+    if replay is None:
+        raise HTTPException(404, "replay data unavailable")
+    headers = {"Content-Disposition": f'attachment; filename="{incident_id}.{format}"'}
+    if format == "json":
+        body = {
+            "export_version": 1,
+            "exported_at": datetime.now(UTC).isoformat(),
+            "disclaimer": inc.uncertainty,
+            "incident": inc.model_dump(mode="json"),
+            "replay": replay.model_dump(mode="json"),
+        }
+        return Response(json.dumps(body), media_type="application/json", headers=headers)
+    return Response(_replay_csv(replay), media_type="text/csv", headers=headers)
+
+
+def _replay_csv(replay) -> str:
+    """Event-relative samples: pose columns + every numeric sensor (+ GPS lat/lon)."""
+    numeric = [
+        sid for sid, vals in replay.sensors.items() if any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals)
+    ]
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(
+        ["t_s", "x_m", "y_m", "heading_deg", "roll_deg", "pitch_deg", "speed_kmh"]
+        + [f"{sid} [{replay.units[sid]}]" for sid in numeric]
+        + ["gps_lat", "gps_lon"]
+    )
+    gps = replay.sensors.get("sensor.gps", [None] * len(replay.t))
+    for i, t in enumerate(replay.t):
+        p = replay.poses[i]
+        g = gps[i] if isinstance(gps[i], dict) else {}
+        w.writerow(
+            [t, p.x, p.y, p.heading_deg, p.roll_deg, p.pitch_deg, p.speed_kmh]
+            + [replay.sensors[sid][i] for sid in numeric]
+            + [g.get("lat", ""), g.get("lon", "")]
+        )
+    return buf.getvalue()
 
 
 @api.get("/incidents/{incident_id}", response_model=Incident)

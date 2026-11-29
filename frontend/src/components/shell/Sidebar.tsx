@@ -64,7 +64,7 @@ export function Sidebar() {
         })}
       </ul>
       <div className="border-t border-line p-4 text-[11px] leading-relaxed text-fg-3">
-        V1 · Milestone 5 build
+        V1 · Milestone 6 build
         <br />
         Internal engineering use
       </div>

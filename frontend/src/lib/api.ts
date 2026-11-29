@@ -6,7 +6,9 @@ import type {
   CrashSimulationInfo,
   Incident,
   IncidentSignals,
+  IncidentStatus,
   IncidentSummary,
+  ReplayData,
   Scenario,
   FaultInfo,
   HealthHistory,
@@ -99,6 +101,38 @@ export const api = {
     send<CrashSimulationInfo>("POST", `/simulations/${id}/${action}`),
   incidents: (limit = 50, offset = 0) => get<IncidentSummary[]>(`/incidents?limit=${limit}&offset=${offset}`),
   incident: (id: string) => get<Incident>(`/incidents/${encodeURIComponent(id)}`),
+  replay: (id: string) => get<ReplayData>(`/incidents/${encodeURIComponent(id)}/replay`),
+  setIncidentStatus: (id: string, status: IncidentStatus) =>
+    send<Incident>("PATCH", `/incidents/${encodeURIComponent(id)}`, { status }),
+  deleteIncident: async (id: string) => {
+    const res = await fetch(`${BASE}/incidents/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const body = (await res.json()) as { detail?: unknown };
+        if (typeof body.detail === "string") detail = body.detail;
+      } catch {}
+      throw new ApiError(detail, res.status);
+    }
+  },
+  /** History query (PRD §5.11): returns the page plus the total count. */
+  searchIncidents: async (params: IncidentQuery) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") qs.set(k, String(v));
+    let res: Response;
+    try {
+      res = await fetch(`${BASE}/incidents?${qs}`, { cache: "no-store" });
+    } catch {
+      throw new ApiError("API unreachable");
+    }
+    if (!res.ok) throw new ApiError(res.status >= 500 ? "API unavailable" : `HTTP ${res.status}`, res.status);
+    return {
+      items: (await res.json()) as IncidentSummary[],
+      total: Number(res.headers.get("X-Total-Count") ?? 0),
+    };
+  },
+  exportUrl: (id: string, format: "json" | "csv") =>
+    `${BASE}/incidents/${encodeURIComponent(id)}/export?format=${format}`,
   incidentSignals: (id: string, sensorIds: string[], fromMs?: number, toMs?: number) =>
     get<IncidentSignals>(
       `/incidents/${encodeURIComponent(id)}/signals?sensor_ids=${sensorIds.join(",")}` +
@@ -108,3 +142,14 @@ export const api = {
   dismissAnomaly: (id: string) =>
     send<Anomaly>("PATCH", `/anomalies/${encodeURIComponent(id)}`, { status: "dismissed" }),
 };
+
+export interface IncidentQuery {
+  q?: string;
+  classification?: string;
+  severity?: string;
+  status?: string;
+  sort?: "timestamp" | "incident_id" | "severity" | "classification" | "status";
+  order?: "asc" | "desc";
+  limit?: number;
+  offset?: number;
+}
