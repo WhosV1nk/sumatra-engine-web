@@ -2,9 +2,9 @@
 
 Internal engineering web platform. **V1 is simulation-only. No real vehicle data.**
 
-Status: **Milestone 4 (Predictive Maintenance) complete.** Milestone notes:
+Status: **Milestone 5 (Crash Simulator) complete.** Milestone notes:
 [sprint-1](docs/sprint-1.md) · [milestone-2](docs/milestone-2.md) · [milestone-3](docs/milestone-3.md) ·
-[milestone-4](docs/milestone-4.md).
+[milestone-4](docs/milestone-4.md) · [milestone-5](docs/milestone-5.md).
 
 ## Layout
 
@@ -16,7 +16,10 @@ backend/    Python 3.12+ · FastAPI · Pydantic — API + (later) simulation/int
   app/sim/engine.py              deterministic sensor simulator (pure, no I/O)
   app/sim/live.py                live simulation runner: pipeline, controls, WebSocket fan-out
   app/intel/                     validation, anomaly rules, health assessment, trend forecasts
+  app/crash/                     crash generator, event engine, damage/occupant assessment, runner
+  app/store.py                   SQLite incident + replay store (SUMATRA_DB)
   app/data/vehicle_config_v1.json components, sensors, 3D node mapping, weights, seed health
+  app/data/crash_model_v1.json   crash scenario model parameters
   tests/                         pytest
 frontend/   Next.js 16 · React 19 · TypeScript strict · Tailwind 4 · React Three Fiber · Zustand
   src/app/                       routes (one folder per primary nav page)
@@ -24,6 +27,7 @@ frontend/   Next.js 16 · React 19 · TypeScript strict · Tailwind 4 · React T
   src/components/sensors/        simulation controls, sensor charts, focus chart
   src/components/health/         anomaly detail/evidence, fault injection panel
   src/components/maintenance/    forecast charts, recommendation cards
+  src/components/crash/          scenario form, state machine, incident result
   src/components/shell/          sidebar, top bar, data bootstrap
   src/lib/                       types (mirror of schemas.py), API client, store, status colours
 docs/       sprint notes, component mapping, API contract

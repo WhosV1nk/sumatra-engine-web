@@ -60,7 +60,7 @@ async function backfill() {
 function handle(ev: LiveEvent) {
   switch (ev.event_type) {
     case "snapshot": {
-      const { simulation, sensor_state, health, anomalies, maintenance } = ev.payload;
+      const { simulation, sensor_state, health, anomalies, maintenance, crash } = ev.payload;
       const latest: Record<string, { t: number; value: SensorValue }> = {};
       sensor_state.readings.forEach((r) => (latest[r.sensor_id] = { t: r.t, value: r.value }));
       useApp.setState({
@@ -72,6 +72,8 @@ function handle(ev: LiveEvent) {
         health,
         anomalies: Object.fromEntries(anomalies.map((a) => [a.anomaly_id, a])),
         maintenance,
+        crash,
+        ...(simulation.active_incident_id ? {} : { activeIncident: null }),
       });
       void backfill();
       return;
@@ -87,9 +89,11 @@ function handle(ev: LiveEvent) {
           ...st.vehicleState,
           simulation_active: simulation.status === "running",
           mode: simulation.mode,
+          active_incident_id: simulation.active_incident_id,
           sensors_available: Object.values(statuses).filter((x) => x === "simulated" || x === "active")
             .length,
         },
+        ...(simulation.active_incident_id ? {} : { activeIncident: null }),
         ...(wasReset
           ? { latest: {}, series: {}, anomalies: {}, selectedAnomalyId: null, sensorFocus: null }
           : {}),
@@ -99,6 +103,14 @@ function handle(ev: LiveEvent) {
     case "anomaly_update": {
       const a = ev.payload.anomaly;
       useApp.setState((st) => ({ anomalies: { ...st.anomalies, [a.anomaly_id]: a } }));
+      return;
+    }
+    case "crash_status": {
+      useApp.setState({ crash: ev.payload.simulation });
+      return;
+    }
+    case "incident_created": {
+      useApp.setState({ activeIncident: ev.payload.incident });
       return;
     }
     case "maintenance_update": {

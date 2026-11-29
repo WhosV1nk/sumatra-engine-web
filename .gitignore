@@ -13,3 +13,6 @@ frontend/out/
 .env
 .env.*
 !.env.example
+
+# Local incident database (SQLite)
+backend/data/

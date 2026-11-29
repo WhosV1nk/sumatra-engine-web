@@ -2,6 +2,12 @@ import type {
   Anomaly,
   AnomalyStatus,
   Component,
+  CrashConfig,
+  CrashSimulationInfo,
+  Incident,
+  IncidentSignals,
+  IncidentSummary,
+  Scenario,
   FaultInfo,
   HealthHistory,
   IndicatorForecast,
@@ -39,6 +45,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       const body = (await res.json()) as { detail?: unknown };
       if (typeof body.detail === "string") detail = body.detail;
+      // FastAPI validation errors: [{loc, msg}, ...]
+      else if (Array.isArray(body.detail))
+        detail = body.detail
+          .map((d: { msg?: string }) => String(d.msg ?? "").replace(/^Value error, /, ""))
+          .join("; ");
     } catch {}
     throw new ApiError(res.status >= 500 ? "API unavailable" : detail, res.status);
   }
@@ -82,6 +93,18 @@ export const api = {
     get<IndicatorTrend[]>(`/components/${encodeURIComponent(componentId)}/trend`),
   healthHistory: (componentId: string, windowS = 600) =>
     get<HealthHistory>(`/components/${encodeURIComponent(componentId)}/health/history?window_s=${windowS}`),
+  scenarios: () => get<Scenario[]>("/simulations/scenarios"),
+  createCrash: (config: CrashConfig) => send<CrashSimulationInfo>("POST", "/simulations", config),
+  crashControl: (id: string, action: "start" | "reset") =>
+    send<CrashSimulationInfo>("POST", `/simulations/${id}/${action}`),
+  incidents: (limit = 50, offset = 0) => get<IncidentSummary[]>(`/incidents?limit=${limit}&offset=${offset}`),
+  incident: (id: string) => get<Incident>(`/incidents/${encodeURIComponent(id)}`),
+  incidentSignals: (id: string, sensorIds: string[], fromMs?: number, toMs?: number) =>
+    get<IncidentSignals>(
+      `/incidents/${encodeURIComponent(id)}/signals?sensor_ids=${sensorIds.join(",")}` +
+        (fromMs !== undefined ? `&from_ms=${fromMs}` : "") +
+        (toMs !== undefined ? `&to_ms=${toMs}` : ""),
+    ),
   dismissAnomaly: (id: string) =>
     send<Anomaly>("PATCH", `/anomalies/${encodeURIComponent(id)}`, { status: "dismissed" }),
 };

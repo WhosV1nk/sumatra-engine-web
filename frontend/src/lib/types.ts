@@ -47,6 +47,7 @@ export interface HealthAssessment {
   data_quality: "good" | "partial" | "none" | "no_sensors";
   supporting_sensor_ids: string[];
   anomaly_ids: string[];
+  damage: DamageCategory | null;
   recommendation: string | null;
 }
 
@@ -69,6 +70,7 @@ export interface VehicleState {
   mode: string;
   simulation_id: string;
   simulation_active: boolean;
+  active_incident_id: string | null;
   source: DataSource;
   sensors_total: number;
   sensors_available: number;
@@ -126,6 +128,7 @@ export interface SimulationInfo {
   source: DataSource;
   active_faults: string[];
   fault_log: FaultEvent[];
+  active_incident_id: string | null;
 }
 
 // --- Milestone 3: intelligence engine -------------------------------------
@@ -285,6 +288,151 @@ export interface MaintenanceSummary {
   recommendations: MaintenanceRecommendation[];
 }
 
+// --- Milestone 5: crash simulation & incidents ------------------------------
+
+export type SeatId = "driver" | "front_passenger" | "rear_left" | "rear_right";
+export type CrashScenarioType = "front_impact" | "side_impact" | "rear_impact" | "rollover";
+export type CrashSeverity = "low" | "medium" | "high";
+export type BeltState = "fastened" | "unfastened" | "unknown";
+export type CrashState =
+  | "idle"
+  | "configuring"
+  | "ready"
+  | "running"
+  | "event_detected"
+  | "post_event"
+  | "replay"
+  | "completed"
+  | "failed";
+
+export interface CrashConfig {
+  scenario_type: CrashScenarioType;
+  vehicle_speed_kmh: number;
+  other_vehicle_speed_kmh: number;
+  impact_direction: string | null;
+  severity: CrashSeverity;
+  impact_location: string | null;
+  pre_event_s: number;
+  post_event_s: number;
+  maneuver: "none" | "brake" | "swerve_left" | "swerve_right";
+  occupancy: Record<SeatId, boolean>;
+  seatbelts: Record<SeatId, BeltState>;
+  seed: number;
+}
+
+export interface Scenario {
+  scenario_id: string;
+  mode: "normal" | "collision";
+  name: string;
+  description: string;
+  scenario_type: CrashScenarioType | null;
+  directions: string[] | null;
+  locations: string[] | null;
+  defaults: CrashConfig | null;
+}
+
+export interface CrashSimulationInfo {
+  simulation_id: string;
+  vehicle_id: string;
+  scenario_id: string;
+  mode: string;
+  state: CrashState;
+  progress: number;
+  config: CrashConfig;
+  incident_id: string | null;
+  error: string | null;
+  created_at: string;
+  simulation_version: string;
+  source: DataSource;
+}
+
+export type DamageCategory = "none" | "minor" | "moderate" | "severe";
+
+export interface DamageAssessment {
+  component_id: string;
+  category: DamageCategory;
+  severity: number;
+  confidence: number;
+  zone: "direct" | "adjacent" | "indirect" | "outside";
+  scenario_source: string;
+  timestamp_offset_ms: number;
+  explanation: string;
+}
+
+export type OccupantAssessmentState =
+  | "no_assessment"
+  | "assessment_available"
+  | "potentially_high_risk_event"
+  | "further_assessment_recommended"
+  | "uncertain";
+
+export interface OccupantAssessment {
+  incident_id: string;
+  seat_id: SeatId;
+  occupancy: "occupied" | "unoccupied" | "unknown" | "unavailable";
+  seatbelt: BeltState;
+  assessment: OccupantAssessmentState;
+  message: string;
+  confidence: number;
+  evidence: Record<string, number | string>;
+  source: DataSource;
+}
+
+export interface IncidentEvent {
+  event_id: string;
+  incident_id: string;
+  timestamp_offset_ms: number;
+  type: string;
+  label: string;
+  data: Record<string, unknown>;
+}
+
+export interface CrashMetrics {
+  event_zero_scenario_t: number;
+  speed_at_impact_kmh: number;
+  delta_v_kmh: number;
+  peak_accel_g: number;
+  peak_offset_ms: number;
+  pulse_duration_ms: number;
+  max_roll_deg: number;
+  rest_offset_ms: number | null;
+}
+
+export type IncidentStatus = "new" | "under_review" | "completed" | "archived";
+
+export interface IncidentSummary {
+  incident_id: string;
+  vehicle_id: string;
+  timestamp: string;
+  type: string;
+  classification: CrashScenarioType;
+  severity: CrashSeverity;
+  status: IncidentStatus;
+  source: DataSource;
+}
+
+export interface Incident extends IncidentSummary {
+  simulation_id: string;
+  simulation_version: string;
+  scenario_id: string;
+  scenario: CrashConfig;
+  seed: number;
+  metrics: CrashMetrics;
+  summary: string;
+  uncertainty: string;
+  damage: DamageAssessment[];
+  occupants: OccupantAssessment[];
+  timeline: IncidentEvent[];
+}
+
+export interface IncidentSignals {
+  incident_id: string;
+  sample_rate_hz: number;
+  t: number[];
+  sensors: Record<string, (number | null)[]>;
+  units: Record<string, string>;
+}
+
 /** PRD §12.8 WebSocket envelope. */
 export type LiveEvent =
   | {
@@ -297,6 +445,7 @@ export type LiveEvent =
         health: VehicleHealth;
         anomalies: Anomaly[];
         maintenance: MaintenanceSummary;
+        crash: CrashSimulationInfo | null;
       };
     }
   | {
@@ -318,6 +467,13 @@ export type LiveEvent =
   | { event_type: "anomaly_update"; timestamp: string; vehicle_id: string; payload: { anomaly: Anomaly } }
   | { event_type: "health_update"; timestamp: string; vehicle_id: string; payload: { health: VehicleHealth } }
   | { event_type: "maintenance_update"; timestamp: string; vehicle_id: string; payload: MaintenanceSummary }
+  | {
+      event_type: "crash_status";
+      timestamp: string;
+      vehicle_id: string;
+      payload: { simulation: CrashSimulationInfo };
+    }
+  | { event_type: "incident_created"; timestamp: string; vehicle_id: string; payload: { incident: Incident } }
   | {
       event_type: "sensor_status";
       timestamp: string;

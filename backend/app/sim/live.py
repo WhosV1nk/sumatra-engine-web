@@ -45,6 +45,10 @@ from .engine import FAULTS, SIM_VERSION, SensorSimulator, SimConfig
 
 log = logging.getLogger(__name__)
 
+
+class PostEventError(Exception):
+    pass
+
 HISTORY_SECONDS = 600  # retained per sensor
 WALL_TICK = 0.1  # s between loop iterations
 MAX_BATCH = 400  # cap ticks per iteration (speed 20 => 20 ticks)
@@ -68,6 +72,11 @@ class LiveSimulation:
         self.quality: dict[str, Quality] = {}
         self.detector = AnomalyDetector(registry.sensors, registry.validation, registry.rules)
         self.fault_log: list[FaultEvent] = []
+        # Milestone 5: collision / post-event state
+        self.collision_sim: str | None = None
+        self.incident_id: str | None = None
+        self.damage: dict[str, str] = {}
+        self.damage_penalties: dict[str, float] = {}
         self.predictor = Predictor(registry.predictive, registry.rules)
         hist_len = int(registry.predictive["history_s"] / registry.predictive["sample_period_s"])
         self.health_history: dict[str, deque[HealthHistoryPoint]] = {
@@ -90,6 +99,10 @@ class LiveSimulation:
 
     @property
     def mode(self) -> str:
+        if self.collision_sim:
+            return "collision"
+        if self.incident_id:
+            return "post_event"
         return "anomaly" if self.sim.faults else "normal"
 
     def info(self) -> SimulationInfo:
@@ -108,6 +121,7 @@ class LiveSimulation:
             source=DataSource.simulation,
             active_faults=sorted(self.sim.faults),
             fault_log=list(self.fault_log),
+            active_incident_id=self.incident_id,
         )
 
     def sensor_status(self, sensor_id: str) -> SensorStatus:
@@ -174,6 +188,8 @@ class LiveSimulation:
     # --- control -------------------------------------------------------------
 
     def start(self) -> None:
+        if self.collision_sim or self.incident_id:
+            raise PostEventError("vehicle is in a collision/post-event state; reset the simulation to resume")
         if self.sim_epoch is None:
             self.sim_epoch = datetime.now(UTC)
         self.status = SimStatus.running
@@ -195,6 +211,8 @@ class LiveSimulation:
         self.fault_log.clear()
         self.detector.reset()
         self.predictor.reset()
+        self.incident_id = None
+        self.damage = {}
         self._last_history_t = -1.0
         for buf in self.history.values():
             buf.clear()
@@ -286,7 +304,31 @@ class LiveSimulation:
             self.quality,
             self.registry.rules["severity_penalty"],
             datetime.now(UTC),
+            damage=self.damage,
+            damage_penalties=self.damage_penalties,
         )
+
+    # --- collision / post-event (Milestone 5) -------------------------------------
+
+    def enter_collision(self, crash_sim_id: str) -> None:
+        if self.status == SimStatus.running:
+            self.pause()
+        self.collision_sim = crash_sim_id
+        self._publish_status()
+
+    def exit_collision(self) -> None:
+        self.collision_sim = None
+        self._publish_status()
+
+    def enter_post_event(self, incident) -> None:
+        from ..crash.model import crash_model
+
+        self.collision_sim = None
+        self.incident_id = incident.incident_id
+        self.damage = {d.component_id: d.category.value for d in incident.damage}
+        self.damage_penalties = crash_model()["damage_health_penalty"]
+        self._after_batch([], force=True)
+        self._publish_status()
 
     @staticmethod
     def _signature(h: VehicleHealth) -> tuple:
@@ -390,8 +432,14 @@ class LiveSimulation:
                 "health": self.health.model_dump(mode="json"),
                 "anomalies": [a.model_dump(mode="json") for a in self.anomalies()],
                 "maintenance": self.maintenance().model_dump(mode="json"),
+                "crash": self.crash_snapshot(),
             },
         )
+
+    def crash_snapshot(self) -> dict | None:
+        runner = getattr(self, "crash_runner", None)
+        latest = runner.latest() if runner else None
+        return latest.model_dump(mode="json") if latest else None
 
     def _publish_status(self) -> None:
         self._publish(

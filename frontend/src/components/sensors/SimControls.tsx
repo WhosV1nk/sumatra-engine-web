@@ -63,7 +63,12 @@ export function SimControls() {
           ❚❚ Pause
         </Btn>
       ) : (
-        <Btn onClick={() => void control("start")} disabled={!ready} primary>
+        <Btn
+          onClick={() => void control("start")}
+          disabled={!ready || !!sim?.active_incident_id || sim?.mode === "collision"}
+          title={sim?.active_incident_id ? "Vehicle in post-event state: reset to resume" : undefined}
+          primary
+        >
           ▶ {sim?.status === "paused" ? "Resume" : "Start"}
         </Btn>
       )}

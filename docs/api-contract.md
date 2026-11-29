@@ -24,15 +24,22 @@ Base path `/api/v1`. The schemas live in `backend/app/schemas.py` and are mirror
 | `PATCH /anomalies/{id}` | body `{status: "dismissed"}`. Other states follow the data (422). Already closed → 409 | M3 |
 | `GET /sensors/{id}` | `Sensor` | S1 |
 | `GET /sensors/{id}/history?window_s=60&max_points=600` | `SensorHistory` (`t` + value; stride-downsampled when over `max_points`) | M2 |
-| `GET /simulations/scenarios` | `Scenario[]` (`normal_v1`) | M2 |
-| `GET /simulations/{id}` | `SimulationInfo` (reproducibility record, PRD §13.4) | M2 |
+| `GET /simulations/scenarios` | `Scenario[]`: `normal_v1`, plus 4 crash scenarios with directions, locations and defaults | M2 / M5 |
+| `POST /simulations` | body `CrashConfig` (+ `scenario_id`) → `CrashSimulationInfo` in state `ready` (201); invalid config 422 | M5 |
+| `GET /simulations/{id}` | `SimulationInfo` (live) or `CrashSimulationInfo` (`crash-…`) | M2 / M5 |
 | `PATCH /simulations/{id}` | body `{speed?: 0.1–20, seed?: int}`. Seed changes only at t=0 (otherwise 409) | M2 |
-| `POST /simulations/{id}/start` · `/pause` · `/reset` | `SimulationInfo` | M2 |
+| `POST /simulations/{id}/start` · `/pause` · `/reset` | live: `SimulationInfo` (start → 409 while the vehicle is post-event). Crash: start runs the state machine; pause → 409; reset → `ready` | M2 / M5 |
 | `GET /simulations/faults` | `FaultInfo[]`: catalogue of injectable simulated faults | M3 |
 | `POST /simulations/{id}/faults` | body `{fault_id}`. Injects at the current sim time | M3 |
 | `DELETE /simulations/{id}/faults/{fault_id}` | clears a fault | M3 |
 | WS `/ws/vehicles/{id}/state` | event stream (below) | M2 |
-| incidents, crash simulations | — | M5–M6 |
+| `GET /incidents?vehicle_id=&status=&limit=&offset=` | `IncidentSummary[]`, newest first; `X-Total-Count` header | M5 |
+| `GET /incidents/{id}` | `Incident`: record, metrics, summary, uncertainty, damage, occupants, timeline | M5 |
+| `PATCH /incidents/{id}` | body `{status}`: new · under_review · completed · archived | M5 |
+| `GET /incidents/{id}/timeline` · `/damage` · `/occupants` | sub-resources | M5 |
+| `GET /incidents/{id}/replay` | `ReplayData`: 100 Hz columnar sensors, poses and markers on the event-relative clock | M5 |
+| `GET /incidents/{id}/signals?sensor_ids=a,b&from_ms=&to_ms=` | `IncidentSignals` window | M5 |
+| delete simulated incidents, export | — | M6 |
 
 Unknown vehicle, component, sensor, simulation, anomaly or fault IDs return 404.
 
@@ -46,13 +53,15 @@ Every message uses the PRD §12.8 envelope `{event_type, timestamp, vehicle_id, 
 
 | `event_type` | When | `payload` |
 |---|---|---|
-| `snapshot` | on connect, and to resync a client that falls behind | `{simulation, sensor_state, health, anomalies, maintenance}` |
+| `snapshot` | on connect, and to resync a client that falls behind | `{simulation, sensor_state, health, anomalies, maintenance, crash}` |
 | `simulation_status` | start / pause / reset / speed / seed changes, and when sensors first report | `{simulation, statuses}` |
 | `sensor_update` | every ~100 ms of wall time while running | `{simulation_id, sim_time, samples: [{t, values: {sensor_id: value}}]}` (valid samples only) |
 | `anomaly_update` | an anomaly opens, escalates, is promoted, resolves or is dismissed | `{anomaly}` |
 | `health_update` | any component's health, confidence or anomaly list changes | `{health}` |
 | `sensor_status` | any sensor's status changes | `{statuses}` |
 | `maintenance_update` | a recommendation opens, closes or materially changes, or a component risk changes | `MaintenanceSummary` |
+| `crash_status` | crash simulation state or progress changes | `{simulation: CrashSimulationInfo}` |
+| `incident_created` | a crash simulation completes | `{incident: Incident}` |
 
 At speed N, each `sensor_update` batches about N ticks, so clients receive every sample. Readings are
 timestamped as `sim_epoch + t`. `sim_epoch` is the wall time when the run first started after a reset.
@@ -90,3 +99,14 @@ Invalid samples never reach history, charts or range rules.
   `none`.
 - Recommendations close 30 s after their indicator's risk falls back to low.
 - All times are simulated seconds. Forecasts are illustrative, not validated predictions.
+
+## Crash simulation (Milestone 5, `crash_model_v1`)
+
+- Parameters are in `app/data/crash_model_v1.json`. Signals are 100 Hz. Event zero is *detected*: horizontal
+  acceleration over 4 g for 2 samples, or roll rate over 100 °/s for 0.1 s.
+- Incident severity: Δv ≥ 30 km/h high, ≥ 15 medium, otherwise low. Rollover: ≥ 180° high, otherwise medium.
+- Damage: zone weight × location modifier × intensity (Δv / 50 km/h, or roll angle). Thresholds: 0.12 minor,
+  0.4 moderate, 0.7 severe.
+- In the post-event state the live mode is `post_event`, the live start returns 409, and health is reduced by damage
+  (minor 15, moderate 35, severe 60). Resetting the live simulation clears it.
+- Incidents and replays are stored in SQLite (`SUMATRA_DB`, default `backend/data/sumatra.db`).

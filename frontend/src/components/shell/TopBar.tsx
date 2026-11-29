@@ -92,6 +92,16 @@ export function TopBar() {
             {load !== "ready" ? "Connecting" : live === "open" ? "Live" : "API connected · stream offline"}
           </span>
         )}
+        {vehicleState?.active_incident_id && (
+          <Link
+            href="/simulator"
+            className="flex items-center gap-1.5 rounded border border-critical/50 bg-critical/10 px-2 py-0.5 text-[11px] font-medium text-critical"
+            title="Vehicle in post-event state"
+          >
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-critical" />
+            INCIDENT {vehicleState.active_incident_id}
+          </Link>
+        )}
         {vehicle?.data_source === "simulation" && <SimBadge />}
         <Link href="/settings" className="sr-only">
           Settings

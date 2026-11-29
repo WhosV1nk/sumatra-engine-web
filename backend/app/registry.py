@@ -107,6 +107,7 @@ class Registry:
         simulation_active: bool,
         mode: str,
         statuses: dict[str, SensorStatus],
+        active_incident_id: str | None = None,
     ) -> VehicleState:
         available = sum(
             st in (SensorStatus.active, SensorStatus.simulated) for st in statuses.values()
@@ -118,6 +119,7 @@ class Registry:
             mode=mode,
             simulation_id=simulation_id,
             simulation_active=simulation_active,
+            active_incident_id=active_incident_id,
             source=DataSource.simulation,
             sensors_total=len(self.sensors),
             sensors_available=available,

@@ -1,4 +1,12 @@
-import type { AnomalyStatus, HealthStatus, RiskLevel, SensorStatus, Severity } from "./types";
+import type {
+  AnomalyStatus,
+  DamageCategory,
+  HealthStatus,
+  OccupantAssessmentState,
+  RiskLevel,
+  SensorStatus,
+  Severity,
+} from "./types";
 
 // PRD §5.2 health colour logic. Always paired with a label in the UI.
 export const STATUS_META: Record<HealthStatus, { label: string; hex: string; glyph: string }> = {
@@ -56,3 +64,18 @@ export function formatEta(s: number | null): string {
   if (s < 90) return `${Math.round(s)} s`;
   return `${(s / 60).toFixed(1)} min`;
 }
+
+export const DAMAGE_META: Record<DamageCategory, { label: string; hex: string; glyph: string }> = {
+  none: { label: "No damage est.", hex: "#3a4048", glyph: "·" },
+  minor: { label: "Minor", hex: "#d6b33a", glyph: "▲" },
+  moderate: { label: "Moderate", hex: "#e0823d", glyph: "◆" },
+  severe: { label: "Severe", hex: "#e5534b", glyph: "■" },
+};
+
+export const OCCUPANT_META: Record<OccupantAssessmentState, { label: string; hex: string }> = {
+  no_assessment: { label: "No assessment", hex: "#5d6570" },
+  assessment_available: { label: "Assessment available", hex: "#7aa2c8" },
+  further_assessment_recommended: { label: "Further assessment recommended", hex: "#e0823d" },
+  potentially_high_risk_event: { label: "Potentially high-risk event", hex: "#e5534b" },
+  uncertain: { label: "Uncertain", hex: "#a78bdb" },
+};

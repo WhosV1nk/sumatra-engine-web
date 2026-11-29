@@ -10,7 +10,7 @@ import { formatSimTime } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SimBadge } from "@/components/ui/SimBadge";
 import { EmptyState, Field } from "@/components/ui/Card";
-import { SENSOR_STATUS_META, STATUS_META } from "@/lib/status";
+import { DAMAGE_META, SENSOR_STATUS_META, STATUS_META } from "@/lib/status";
 import { formatValue } from "@/lib/format";
 import { useRouter } from "next/navigation";
 
@@ -42,6 +42,7 @@ export function ComponentPanel() {
   );
   const selectAnomaly = useApp((s) => s.selectAnomaly);
   const maintenance = useApp((s) => s.maintenance);
+  const activeIncident = useApp((s) => s.activeIncident);
   const simStatus = useApp((s) => s.sim?.status);
   const history = useHealthHistory(selectedId, simStatus === "running");
 
@@ -129,7 +130,8 @@ export function ComponentPanel() {
               </Field>
             </dl>
             <p className="mt-2 text-[11px] leading-relaxed text-fg-3">
-              Configured baseline minus penalties for open anomalies (prototype rule, simulated data).
+              Configured baseline minus penalties for open anomalies and estimated collision damage (prototype
+              rule, simulated data).
             </p>
           </>
         ) : (
@@ -257,6 +259,30 @@ export function ComponentPanel() {
           );
         })()}
       </Section>
+
+      {activeIncident && (
+        <Section title={`Damage · ${activeIncident.incident_id}`}>
+          {(() => {
+            const d = activeIncident.damage.find((x) => x.component_id === comp.component_id);
+            if (!d || d.category === "none")
+              return <EmptyState title="No damage estimated" hint="Outside the modelled impact zone." />;
+            return (
+              <div className="rounded bg-surface-elevated/60 px-2 py-1.5 text-[12px]">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium" style={{ color: DAMAGE_META[d.category].hex }}>
+                    {DAMAGE_META[d.category].label}
+                  </span>
+                  <span className="text-[11px] text-fg-3">{d.zone} zone</span>
+                  <span className="num ml-auto text-[11px] text-fg-3">
+                    confidence {Math.round(d.confidence * 100)}%
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-fg-3">{d.explanation}</p>
+              </div>
+            );
+          })()}
+        </Section>
+      )}
 
       <Section title="Mapping">
         <dl>

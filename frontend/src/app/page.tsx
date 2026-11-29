@@ -8,6 +8,9 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SimBadge } from "@/components/ui/SimBadge";
 import { STATUS_META } from "@/lib/status";
 import { isOpen, useApp } from "@/lib/store";
+import { api } from "@/lib/api";
+import { useEffect, useState } from "react";
+import type { IncidentSummary } from "@/lib/types";
 import { SeverityBadge, humanType } from "@/components/health/Badges";
 import { RiskBadge } from "@/components/maintenance/Badges";
 import { formatSimTime } from "@/lib/format";
@@ -161,8 +164,15 @@ export default function OverviewPage() {
         >
           <OpenRecommendations />
         </Card>
-        <Card title="Recent incident">
-          <EmptyState title="No incident history" hint="Crash simulator arrives in Milestone 5" />
+        <Card
+          title="Recent incident"
+          action={
+            <Link href="/simulator" className="text-[12px] text-accent hover:underline">
+              Simulator →
+            </Link>
+          }
+        >
+          <RecentIncident />
         </Card>
       </div>
 
@@ -254,5 +264,36 @@ function OpenRecommendations() {
         </li>
       ))}
     </ul>
+  );
+}
+
+function RecentIncident() {
+  const active = useApp((s) => s.activeIncident);
+  const [latest, setLatest] = useState<IncidentSummary | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    api
+      .incidents(1)
+      .then((l) => alive && setLatest(l[0] ?? null))
+      .catch(() => alive && setLatest(null));
+    return () => {
+      alive = false;
+    };
+  }, [active]);
+  const inc = active ?? latest;
+  if (inc === undefined) return <div className="h-10 animate-pulse rounded bg-surface-elevated" />;
+  if (!inc) return <EmptyState title="No incident history" hint="Run a scenario in the crash simulator." />;
+  return (
+    <Link href="/simulator" className="block rounded px-2 py-1.5 hover:bg-surface-elevated">
+      <div className="flex items-center gap-2 text-[13px]">
+        <span className="num font-medium">{inc.incident_id}</span>
+        <span className="text-fg-2">{inc.classification.replace("_", " ")}</span>
+        <span className="ml-auto text-[11px] capitalize text-fg-3">{inc.severity} severity</span>
+      </div>
+      <div className="mt-0.5 text-[11px] text-fg-3">
+        {new Date(inc.timestamp).toLocaleString()} · {inc.status.replace("_", " ")}
+        {active?.incident_id === inc.incident_id ? " · vehicle in post-event state" : ""}
+      </div>
+    </Link>
   );
 }

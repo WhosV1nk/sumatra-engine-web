@@ -11,24 +11,40 @@ from fastapi import (
     FastAPI,
     HTTPException,
     Query,
+    Response,
     WebSocket,
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
 
+from .crash.runner import CrashConflict, CrashRunner
 from .registry import Registry, get_registry
 from .schemas import (
+    CRASH_DIRECTIONS,
+    CRASH_LOCATIONS,
     Anomaly,
     AnomalyStatus,
     AnomalyUpdate,
     Component,
+    CrashConfig,
+    CrashCreate,
+    CrashScenarioType,
+    CrashSimulationInfo,
+    DamageAssessment,
     FaultInfo,
     FaultRequest,
     HealthAssessment,
     HealthHistory,
+    Incident,
+    IncidentEvent,
+    IncidentSignals,
+    IncidentSummary,
+    IncidentUpdate,
     IndicatorForecast,
     IndicatorTrend,
     MaintenanceSummary,
+    OccupantAssessment,
+    ReplayData,
     Scenario,
     Sensor,
     SensorHistory,
@@ -41,9 +57,10 @@ from .schemas import (
     VehicleState,
 )
 from .sim.engine import FAULTS, SIM_VERSION
-from .sim.live import LiveSimulation
+from .sim.live import LiveSimulation, PostEventError
+from .store import get_store
 
-API_VERSION = "1.3.0-m4"
+API_VERSION = "1.4.0-m5"
 
 
 @lru_cache
@@ -51,9 +68,18 @@ def get_live() -> LiveSimulation:
     return LiveSimulation(get_registry())
 
 
+@lru_cache
+def get_crash() -> CrashRunner:
+    live = get_live()
+    runner = CrashRunner(get_registry(), live, get_store())
+    live.crash_runner = runner  # snapshot access
+    return runner
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     live = get_live()
+    get_crash()
     live.start_loop()
     yield
     await live.stop_loop()
@@ -64,12 +90,14 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("SUMATRA_CORS_ORIGINS", "http://localhost:3000").split(","),
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    expose_headers=["X-Total-Count"],
     allow_headers=["*"],
 )
 
 api = APIRouter(prefix="/api/v1")
 Reg = Annotated[Registry, Depends(get_registry)]
 Live = Annotated[LiveSimulation, Depends(get_live)]
+Crash = Annotated[CrashRunner, Depends(get_crash)]
 
 
 def _vehicle(vehicle_id: str, reg: Registry) -> Vehicle:
@@ -126,7 +154,12 @@ def get_vehicle(vehicle_id: str, reg: Reg):
 async def get_vehicle_state(vehicle_id: str, reg: Reg, live: Live):
     _vehicle(vehicle_id, reg)
     return reg.vehicle_state(
-        live.health, live.simulation_id, live.status == "running", live.mode, live.statuses()
+        live.health,
+        live.simulation_id,
+        live.status == "running",
+        live.mode,
+        live.statuses(),
+        active_incident_id=live.incident_id,
     )
 
 
@@ -260,15 +293,47 @@ async def get_sensor_history(
 # --- simulations (PRD §12.6) --------------------------------------------------
 
 
+CRASH_TEXT = {
+    CrashScenarioType.front_impact: ("Front impact", "Simulated frontal collision with a haversine deceleration pulse."),
+    CrashScenarioType.side_impact: ("Side impact", "Simulated lateral collision from another vehicle."),
+    CrashScenarioType.rear_impact: ("Rear impact", "Simulated collision from behind by a faster vehicle."),
+    CrashScenarioType.rollover: ("Rollover", "Simulated tripped rollover: 90°, 180° or 360° depending on severity."),
+}
+
+
 @api.get("/simulations/scenarios", response_model=list[Scenario])
 def list_scenarios():
-    return [
+    out = [
         Scenario(
             scenario_id="normal_v1",
             mode="normal",
+            name="Normal driving",
             description="Deterministic normal driving: accelerate, cruise, brake and turn phases.",
         )
     ]
+    for t, (name, desc) in CRASH_TEXT.items():
+        defaults = CrashConfig(
+            scenario_type=t,
+            vehicle_speed_kmh=0 if t == CrashScenarioType.rear_impact else 60 if t != CrashScenarioType.rollover else 80,
+        )
+        out.append(
+            Scenario(
+                scenario_id=f"{t.value}_v1",
+                mode="collision",
+                name=name,
+                description=desc,
+                scenario_type=t.value,
+                directions=list(CRASH_DIRECTIONS[t]),
+                locations=list(CRASH_LOCATIONS[t]),
+                defaults=defaults.model_dump(mode="json"),
+            )
+        )
+    return out
+
+
+@api.post("/simulations", response_model=CrashSimulationInfo, status_code=201)
+async def create_simulation(body: CrashCreate, crash: Crash):
+    return crash.create(body)
 
 
 @api.get("/simulations/faults", response_model=list[FaultInfo])
@@ -304,8 +369,17 @@ async def clear_fault(simulation_id: str, fault_id: str, live: Live):
     return sim.info()
 
 
-@api.get("/simulations/{simulation_id}", response_model=SimulationInfo)
-async def get_simulation(simulation_id: str, live: Live):
+def _crash_sim(simulation_id: str, crash: CrashRunner) -> CrashSimulationInfo:
+    try:
+        return crash.get(simulation_id)
+    except KeyError:
+        raise HTTPException(404, f"simulation {simulation_id} not found") from None
+
+
+@api.get("/simulations/{simulation_id}", response_model=SimulationInfo | CrashSimulationInfo)
+async def get_simulation(simulation_id: str, live: Live, crash: Crash):
+    if simulation_id.startswith("crash-"):
+        return _crash_sim(simulation_id, crash)
     return _simulation(simulation_id, live).info()
 
 
@@ -322,25 +396,131 @@ async def update_simulation(simulation_id: str, body: SimulationUpdate, live: Li
     return sim.info()
 
 
-@api.post("/simulations/{simulation_id}/start", response_model=SimulationInfo)
-async def start_simulation(simulation_id: str, live: Live):
+@api.post("/simulations/{simulation_id}/start", response_model=SimulationInfo | CrashSimulationInfo)
+async def start_simulation(simulation_id: str, live: Live, crash: Crash):
+    if simulation_id.startswith("crash-"):
+        _crash_sim(simulation_id, crash)
+        try:
+            return crash.start(simulation_id)
+        except CrashConflict as e:
+            raise HTTPException(409, str(e)) from None
     sim = _simulation(simulation_id, live)
-    sim.start()
+    try:
+        sim.start()
+    except PostEventError as e:
+        raise HTTPException(409, str(e)) from None
     return sim.info()
 
 
 @api.post("/simulations/{simulation_id}/pause", response_model=SimulationInfo)
 async def pause_simulation(simulation_id: str, live: Live):
+    if simulation_id.startswith("crash-"):
+        raise HTTPException(409, "crash scenarios run to completion and cannot be paused")
     sim = _simulation(simulation_id, live)
     sim.pause()
     return sim.info()
 
 
-@api.post("/simulations/{simulation_id}/reset", response_model=SimulationInfo)
-async def reset_simulation(simulation_id: str, live: Live):
+@api.post("/simulations/{simulation_id}/reset", response_model=SimulationInfo | CrashSimulationInfo)
+async def reset_simulation(simulation_id: str, live: Live, crash: Crash):
+    if simulation_id.startswith("crash-"):
+        _crash_sim(simulation_id, crash)
+        try:
+            return crash.reset(simulation_id)
+        except CrashConflict as e:
+            raise HTTPException(409, str(e)) from None
+    if live.collision_sim:
+        raise HTTPException(409, "a crash simulation is running; wait for it to finish")
     sim = _simulation(simulation_id, live)
     sim.reset()
     return sim.info()
+
+
+# --- incidents (PRD §12.7) -----------------------------------------------------
+
+
+def _incident(incident_id: str) -> Incident:
+    inc = get_store().get(incident_id)
+    if inc is None:
+        raise HTTPException(404, f"incident {incident_id} not found")
+    return inc
+
+
+@api.get("/incidents", response_model=list[IncidentSummary])
+def list_incidents(
+    response: Response,
+    vehicle_id: str | None = None,
+    status: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    items, total = get_store().list(vehicle_id, status, limit, offset)
+    response.headers["X-Total-Count"] = str(total)
+    return items
+
+
+@api.get("/incidents/{incident_id}", response_model=Incident)
+def get_incident(incident_id: str):
+    return _incident(incident_id)
+
+
+@api.patch("/incidents/{incident_id}", response_model=Incident)
+def update_incident(incident_id: str, body: IncidentUpdate):
+    _incident(incident_id)
+    return get_store().update_status(incident_id, body.status)
+
+
+@api.get("/incidents/{incident_id}/timeline", response_model=list[IncidentEvent])
+def get_incident_timeline(incident_id: str):
+    return _incident(incident_id).timeline
+
+
+@api.get("/incidents/{incident_id}/damage", response_model=list[DamageAssessment])
+def get_incident_damage(incident_id: str):
+    return _incident(incident_id).damage
+
+
+@api.get("/incidents/{incident_id}/occupants", response_model=list[OccupantAssessment])
+def get_incident_occupants(incident_id: str):
+    return _incident(incident_id).occupants
+
+
+@api.get("/incidents/{incident_id}/replay", response_model=ReplayData)
+def get_incident_replay(incident_id: str):
+    _incident(incident_id)
+    replay = get_store().replay(incident_id)
+    if replay is None:
+        raise HTTPException(404, "replay data unavailable")
+    return replay
+
+
+@api.get("/incidents/{incident_id}/signals", response_model=IncidentSignals)
+def get_incident_signals(
+    incident_id: str,
+    sensor_ids: str | None = None,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+):
+    _incident(incident_id)
+    replay = get_store().replay(incident_id)
+    if replay is None:
+        raise HTTPException(404, "replay data unavailable")
+    wanted = sensor_ids.split(",") if sensor_ids else list(replay.sensors)
+    unknown = set(wanted) - replay.sensors.keys()
+    if unknown:
+        raise HTTPException(422, f"unknown sensors {sorted(unknown)}")
+    idx = [
+        i
+        for i, t in enumerate(replay.t)
+        if (from_ms is None or t * 1000 >= from_ms) and (to_ms is None or t * 1000 <= to_ms)
+    ]
+    return IncidentSignals(
+        incident_id=incident_id,
+        sample_rate_hz=replay.sample_rate_hz,
+        t=[replay.t[i] for i in idx],
+        sensors={sid: [replay.sensors[sid][i] for i in idx] for sid in wanted},
+        units={sid: replay.units[sid] for sid in wanted},
+    )
 
 
 app.include_router(api)

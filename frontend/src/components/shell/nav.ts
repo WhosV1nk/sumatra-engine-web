@@ -23,7 +23,6 @@ export const NAV: NavItem[] = [
   {
     href: "/simulator",
     label: "Crash Simulator",
-    milestone: "M5",
     icon: "M10 3v4M10 13v4M3 10h4M13 10h4M5 5l2.5 2.5M12.5 12.5L15 15M15 5l-2.5 2.5M7.5 12.5L5 15",
   },
   { href: "/incidents", label: "Incident Analysis", milestone: "M6", icon: "M10 3l8 14H2zM10 8v4M10 14v.5" },

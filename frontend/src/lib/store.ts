@@ -7,6 +7,9 @@ import type {
   Component,
   FaultInfo,
   MaintenanceSummary,
+  CrashSimulationInfo,
+  Incident,
+  Scenario,
   HealthAssessment,
   Sensor,
   SensorStatus,
@@ -20,7 +23,7 @@ import type {
 // PRD §15.1. Backend data and UI state are kept in separate slices: the frontend
 // never computes health itself, it only displays what the API returned.
 
-export type Overlay = "none" | "health" | "sensor" | "anomaly" | "risk";
+export type Overlay = "none" | "health" | "sensor" | "anomaly" | "risk" | "damage";
 export type CameraView = "iso" | "front" | "rear" | "left" | "right" | "top" | "interior";
 export type LiveConnection = "idle" | "connecting" | "open" | "closed";
 type LoadState = "idle" | "loading" | "ready" | "error";
@@ -58,6 +61,10 @@ interface LiveSlice {
   faults: FaultInfo[];
   /** Milestone 4: risks + recommendations (backend-authoritative). */
   maintenance: MaintenanceSummary | null;
+  /** Milestone 5: latest crash simulation and the incident the vehicle is in (post-event). */
+  crash: CrashSimulationInfo | null;
+  activeIncident: Incident | null;
+  scenarios: Scenario[];
 }
 
 interface UiSlice {
@@ -122,6 +129,9 @@ export const useApp = create<AppState>((set, get) => ({
   anomalies: {},
   faults: [],
   maintenance: null,
+  crash: null,
+  activeIncident: null,
+  scenarios: [],
 
   selectedComponentId: null,
   hoveredComponentId: null,
@@ -140,12 +150,13 @@ export const useApp = create<AppState>((set, get) => ({
       const [vehicle] = await api.vehicles();
       if (!vehicle) throw new Error("No vehicle configured");
       const id = vehicle.vehicle_id;
-      const [vehicleState, components, sensors, health, faults] = await Promise.all([
+      const [vehicleState, components, sensors, health, faults, scenarios] = await Promise.all([
         api.vehicleState(id),
         api.components(id),
         api.sensors(id),
         api.vehicleHealth(id),
         api.faults(),
+        api.scenarios(),
       ]);
       set({
         load: "ready",
@@ -155,9 +166,16 @@ export const useApp = create<AppState>((set, get) => ({
         sensors,
         health,
         faults,
+        scenarios,
         lastSync: Date.now(),
         selectedSensorId: get().selectedSensorId ?? sensors[0]?.sensor_id ?? null,
       });
+      if (vehicleState.active_incident_id) {
+        api
+          .incident(vehicleState.active_incident_id)
+          .then((activeIncident) => set({ activeIncident }))
+          .catch(() => undefined);
+      }
     } catch (e) {
       set({ load: "error", error: e instanceof Error ? e.message : String(e) });
     }

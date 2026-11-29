@@ -33,6 +33,8 @@ def assess(
     quality: dict[str, Quality],
     penalties: dict[str, float],
     now: datetime,
+    damage: dict[str, str] | None = None,
+    damage_penalties: dict[str, float] | None = None,
 ) -> VehicleHealth:
     by_component: dict[str, list[Anomaly]] = {}
     for a in anomalies:
@@ -44,7 +46,13 @@ def assess(
     for cid, comp in reg.components.items():
         base = reg.baseline.get(cid)
         own = by_component.get(cid, [])
-        value = None if base is None else max(0.0, min(100.0, base - sum(penalties[a.severity] for a in own)))
+        dmg = (damage or {}).get(cid)
+        dmg_pen = (damage_penalties or {}).get(dmg, 0) if dmg else 0
+        value = (
+            None
+            if base is None
+            else max(0.0, min(100.0, base - sum(penalties[a.severity] for a in own) - dmg_pen))
+        )
         if value is not None:
             values[cid] = value
 
@@ -71,7 +79,14 @@ def assess(
                 data_quality=data_quality,
                 supporting_sensor_ids=sensors,
                 anomaly_ids=[a.anomaly_id for a in own],
-                recommendation=worst.recommendation if worst else None,
+                damage=dmg if dmg and dmg != "none" else None,
+                recommendation=(
+                    worst.recommendation
+                    if worst
+                    else f"Inspect for collision damage (estimated {dmg})."
+                    if dmg in ("minor", "moderate", "severe")
+                    else None
+                ),
             )
         )
 
