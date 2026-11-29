@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+/* PRD §9.2 colour tokens — dark graphite engineering console. */
+:root {
+  --bg: #0d0f12;
+  --surface: #14171c;
+  --surface-elevated: #1b1f26;
+  --border: #252a33;
+  --border-strong: #333a45;
+  --text-primary: #e6e8eb;
+  --text-secondary: #8b939e;
+  --text-muted: #5d6570;
+  --accent: #7aa2c8;
+
+  --status-normal: #3fb950;
+  --status-attention: #d6b33a;
+  --status-degraded: #e0823d;
+  --status-critical: #e5534b;
+  --status-unknown: #7d8590;
+  --sim: #a78bdb;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text-primary);
+  --color-fg-2: var(--text-secondary);
+  --color-fg-3: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-sim: var(--sim);
+  --color-normal: var(--status-normal);
+  --color-attention: var(--status-attention);
+  --color-degraded: var(--status-degraded);
+  --color-critical: var(--status-critical);
+  --color-unknown: var(--status-unknown);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+}
+
+.num {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: #7aa2c840;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}

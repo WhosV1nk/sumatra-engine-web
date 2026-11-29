@@ -1,0 +1,69 @@
+{
+  "configuration_id": "vehicle_config_v1",
+  "vehicle": {
+    "vehicle_id": "ST-001",
+    "model": "Simulation Vehicle",
+    "configuration_id": "vehicle_config_v1",
+    "state": "active",
+    "data_source": "simulation"
+  },
+  "components": [
+    { "component_id": "body.front_bumper", "name": "Front Bumper", "category": "body", "mapped_3d_node": "front_bumper", "health_weight": 0.04, "description": "Front energy-absorbing bumper assembly." },
+    { "component_id": "body.rear_bumper", "name": "Rear Bumper", "category": "body", "mapped_3d_node": "rear_bumper", "health_weight": 0.04, "description": "Rear energy-absorbing bumper assembly." },
+    { "component_id": "body.hood", "name": "Hood", "category": "body", "mapped_3d_node": "hood", "health_weight": 0.03, "description": "Front hood panel covering the engine bay." },
+    { "component_id": "body.roof", "name": "Roof", "category": "body", "mapped_3d_node": "roof", "health_weight": 0.03, "description": "Roof panel and upper body structure." },
+    { "component_id": "wheel.front_left", "name": "Front Left Wheel", "category": "wheel", "mapped_3d_node": "front_left_wheel", "health_weight": 0.05, "description": "Front-left wheel, tyre and hub." },
+    { "component_id": "wheel.front_right", "name": "Front Right Wheel", "category": "wheel", "mapped_3d_node": "front_right_wheel", "health_weight": 0.05, "description": "Front-right wheel, tyre and hub." },
+    { "component_id": "wheel.rear_left", "name": "Rear Left Wheel", "category": "wheel", "mapped_3d_node": "rear_left_wheel", "health_weight": 0.05, "description": "Rear-left wheel, tyre and hub." },
+    { "component_id": "wheel.rear_right", "name": "Rear Right Wheel", "category": "wheel", "mapped_3d_node": "rear_right_wheel", "health_weight": 0.05, "description": "Rear-right wheel, tyre and hub." },
+    { "component_id": "powertrain.engine", "name": "Engine", "category": "powertrain", "mapped_3d_node": "engine", "health_weight": 0.14, "description": "Primary propulsion unit." },
+    { "component_id": "electrical.battery", "name": "Battery", "category": "electrical", "mapped_3d_node": "battery", "health_weight": 0.1, "description": "Low-voltage vehicle battery." },
+    { "component_id": "braking.system", "name": "Brake System", "category": "braking", "mapped_3d_node": "brake_system", "health_weight": 0.12, "description": "Hydraulic brake circuit, calipers and discs." },
+    { "component_id": "suspension.system", "name": "Suspension", "category": "suspension", "mapped_3d_node": "suspension_system", "health_weight": 0.1, "description": "Springs, dampers and linkages at all four corners." },
+    { "component_id": "steering.system", "name": "Steering", "category": "steering", "mapped_3d_node": "steering_system", "health_weight": 0.08, "description": "Steering rack, column and wheel." },
+    { "component_id": "cabin", "name": "Cabin", "category": "cabin", "mapped_3d_node": "cabin", "health_weight": 0.04, "description": "Passenger compartment, seats and restraints." },
+    { "component_id": "structure.chassis", "name": "Chassis", "category": "structure", "mapped_3d_node": "chassis", "health_weight": 0.08, "description": "Load-bearing floor pan and frame rails." }
+  ],
+  "sensors": [
+    { "sensor_id": "sensor.accel.x", "name": "Accelerometer X", "type": "accelerometer", "category": "inertial", "unit": "m/s2", "sampling_hz": 100, "component_ids": ["structure.chassis"] },
+    { "sensor_id": "sensor.accel.y", "name": "Accelerometer Y", "type": "accelerometer", "category": "inertial", "unit": "m/s2", "sampling_hz": 100, "component_ids": ["structure.chassis"] },
+    { "sensor_id": "sensor.accel.z", "name": "Accelerometer Z", "type": "accelerometer", "category": "inertial", "unit": "m/s2", "sampling_hz": 100, "component_ids": ["structure.chassis", "suspension.system"] },
+    { "sensor_id": "sensor.gyro.x", "name": "Gyroscope X", "type": "gyroscope", "category": "inertial", "unit": "deg/s", "sampling_hz": 100, "component_ids": ["structure.chassis"] },
+    { "sensor_id": "sensor.gyro.y", "name": "Gyroscope Y", "type": "gyroscope", "category": "inertial", "unit": "deg/s", "sampling_hz": 100, "component_ids": ["structure.chassis"] },
+    { "sensor_id": "sensor.gyro.z", "name": "Gyroscope Z", "type": "gyroscope", "category": "inertial", "unit": "deg/s", "sampling_hz": 100, "component_ids": ["structure.chassis", "steering.system"] },
+    { "sensor_id": "sensor.vehicle_speed", "name": "Vehicle Speed", "type": "speed", "category": "vehicle_state", "unit": "km/h", "sampling_hz": 10, "component_ids": ["powertrain.engine"] },
+    { "sensor_id": "sensor.wheel_speed.fl", "name": "Wheel Speed FL", "type": "wheel_speed", "category": "vehicle_state", "unit": "km/h", "sampling_hz": 50, "component_ids": ["wheel.front_left", "braking.system"] },
+    { "sensor_id": "sensor.wheel_speed.fr", "name": "Wheel Speed FR", "type": "wheel_speed", "category": "vehicle_state", "unit": "km/h", "sampling_hz": 50, "component_ids": ["wheel.front_right", "braking.system"] },
+    { "sensor_id": "sensor.wheel_speed.rl", "name": "Wheel Speed RL", "type": "wheel_speed", "category": "vehicle_state", "unit": "km/h", "sampling_hz": 50, "component_ids": ["wheel.rear_left", "braking.system"] },
+    { "sensor_id": "sensor.wheel_speed.rr", "name": "Wheel Speed RR", "type": "wheel_speed", "category": "vehicle_state", "unit": "km/h", "sampling_hz": 50, "component_ids": ["wheel.rear_right", "braking.system"] },
+    { "sensor_id": "sensor.suspension_vibration", "name": "Suspension Vibration", "type": "vibration", "category": "inertial", "unit": "m/s2 RMS", "sampling_hz": 200, "component_ids": ["suspension.system"] },
+    { "sensor_id": "sensor.engine_temp", "name": "Engine Temperature", "type": "temperature", "category": "thermal", "unit": "°C", "sampling_hz": 1, "component_ids": ["powertrain.engine"] },
+    { "sensor_id": "sensor.battery_voltage", "name": "Battery Voltage", "type": "voltage", "category": "electrical", "unit": "V", "sampling_hz": 1, "component_ids": ["electrical.battery"] },
+    { "sensor_id": "sensor.battery_temp", "name": "Battery Temperature", "type": "temperature", "category": "thermal", "unit": "°C", "sampling_hz": 1, "component_ids": ["electrical.battery"] },
+    { "sensor_id": "sensor.brake_input", "name": "Brake Input", "type": "pedal", "category": "vehicle_state", "unit": "%", "sampling_hz": 50, "component_ids": ["braking.system"] },
+    { "sensor_id": "sensor.steering_input", "name": "Steering Input", "type": "angle", "category": "vehicle_state", "unit": "deg", "sampling_hz": 50, "component_ids": ["steering.system"] },
+    { "sensor_id": "sensor.seat_occupancy", "name": "Seat Occupancy", "type": "occupancy", "category": "cabin", "unit": "class", "sampling_hz": 1, "component_ids": ["cabin"] },
+    { "sensor_id": "sensor.seat_belt", "name": "Seat Belt State", "type": "seat_belt", "category": "cabin", "unit": "bool", "sampling_hz": 1, "component_ids": ["cabin"] },
+    { "sensor_id": "sensor.gps", "name": "GPS", "type": "gnss", "category": "position", "unit": "lat/lon", "sampling_hz": 1, "component_ids": ["structure.chassis"] }
+  ],
+  "baseline_health": {
+    "_note": "Sprint 1 seed values. Replaced by the rule-based health engine in Milestone 3.",
+    "values": {
+      "body.front_bumper": 98,
+      "body.rear_bumper": 97,
+      "body.hood": 99,
+      "body.roof": 99,
+      "wheel.front_left": 91,
+      "wheel.front_right": 93,
+      "wheel.rear_left": 88,
+      "wheel.rear_right": 90,
+      "powertrain.engine": 94,
+      "electrical.battery": 72,
+      "braking.system": 86,
+      "suspension.system": 82,
+      "steering.system": 95,
+      "cabin": 100,
+      "structure.chassis": 99
+    }
+  }
+}
