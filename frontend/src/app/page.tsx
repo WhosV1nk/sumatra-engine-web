@@ -7,7 +7,9 @@ import { Card, EmptyState } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SimBadge } from "@/components/ui/SimBadge";
 import { STATUS_META } from "@/lib/status";
-import { useApp } from "@/lib/store";
+import { isOpen, useApp } from "@/lib/store";
+import { SeverityBadge, humanType } from "@/components/health/Badges";
+import { formatSimTime } from "@/lib/format";
 
 export default function OverviewPage() {
   const router = useRouter();
@@ -138,8 +140,15 @@ export default function OverviewPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-3 xl:col-span-2">
-        <Card title="Active anomalies">
-          <EmptyState title="No anomalies detected" hint="Rule-based detection arrives in Milestone 3" />
+        <Card
+          title="Active anomalies"
+          action={
+            <Link href="/health" className="text-[12px] text-accent hover:underline">
+              Diagnostics →
+            </Link>
+          }
+        >
+          <ActiveAnomalies />
         </Card>
         <Card title="Maintenance">
           <EmptyState title="No maintenance recommendations" hint="Forecasts arrive in Milestone 4" />
@@ -165,5 +174,44 @@ export default function OverviewPage() {
         ))}
       </div>
     </div>
+  );
+}
+
+function ActiveAnomalies() {
+  const router = useRouter();
+  const anomalies = useApp((s) => s.anomalies);
+  const components = useApp((s) => s.components);
+  const selectAnomaly = useApp((s) => s.selectAnomaly);
+  const open = Object.values(anomalies)
+    .filter(isOpen)
+    .sort((a, b) => b.t - a.t);
+  if (!open.length) {
+    return <EmptyState title="No anomalies detected" hint="Rules evaluate every simulated sample." />;
+  }
+  return (
+    <ul className="space-y-1">
+      {open.slice(0, 4).map((a) => (
+        <li key={a.anomaly_id}>
+          <button
+            onClick={() => {
+              selectAnomaly(a.anomaly_id);
+              router.push("/health");
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] hover:bg-surface-elevated"
+          >
+            <SeverityBadge severity={a.severity} />
+            <span className="min-w-0 flex-1 truncate">
+              {humanType(a.type)}
+              <span className="text-fg-3">
+                {" "}
+                · {components.find((c) => c.component_id === a.component_id)?.name}
+              </span>
+            </span>
+            <span className="num text-[11px] text-fg-3">t {formatSimTime(a.t)}</span>
+          </button>
+        </li>
+      ))}
+      {open.length > 4 && <li className="px-2 text-[11px] text-fg-3">+{open.length - 4} more</li>}
+    </ul>
   );
 }

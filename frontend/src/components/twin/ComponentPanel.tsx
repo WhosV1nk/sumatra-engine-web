@@ -1,6 +1,9 @@
 "use client";
 
-import { healthFor, useApp } from "@/lib/store";
+import { useMemo } from "react";
+import { anomaliesFor, healthFor, isOpen, useApp } from "@/lib/store";
+import { AnomalyStatusBadge, SeverityBadge, humanType } from "@/components/health/Badges";
+import { formatSimTime } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SimBadge } from "@/components/ui/SimBadge";
 import { EmptyState, Field } from "@/components/ui/Card";
@@ -28,6 +31,13 @@ export function ComponentPanel() {
   const latest = useApp((s) => s.latest);
   const sensorStatus = useApp((s) => s.sensorStatus);
   const router = useRouter();
+  const anomalyMap = useApp((s) => s.anomalies);
+  // derive outside the selector: zustand v5 selectors must return stable references
+  const anomalies = useMemo(
+    () => (selectedId ? anomaliesFor({ anomalies: anomalyMap }, selectedId) : []),
+    [anomalyMap, selectedId],
+  );
+  const selectAnomaly = useApp((s) => s.selectAnomaly);
 
   if (!comp) {
     return (
@@ -84,13 +94,27 @@ export function ComponentPanel() {
               <Field label="Method">
                 <span className="num text-[12px]">{assessment.method}</span>
               </Field>
+              {assessment.baseline_value !== null &&
+                assessment.baseline_value !== assessment.health_value && (
+                  <Field label="Baseline">
+                    <span className="num">
+                      {assessment.baseline_value}{" "}
+                      <span className="text-critical">
+                        ({(assessment.health_value - assessment.baseline_value).toFixed(0)})
+                      </span>
+                    </span>
+                  </Field>
+                )}
               <Field label="Confidence">
                 {assessment.confidence == null ? (
                   <span className="text-fg-3">Not applicable</span>
                 ) : (
-                  <span className="num">{Math.round(assessment.confidence * 100)}%</span>
+                  <span className="num" title="Data coverage of this component's sensors">
+                    {Math.round(assessment.confidence * 100)}%
+                  </span>
                 )}
               </Field>
+              <Field label="Data quality">{assessment.data_quality.replace("_", " ")}</Field>
               <Field label="Assessed">
                 <span className="num text-[12px]">{new Date(assessment.timestamp).toLocaleTimeString()}</span>
               </Field>
@@ -99,7 +123,7 @@ export function ComponentPanel() {
               </Field>
             </dl>
             <p className="mt-2 text-[11px] leading-relaxed text-fg-3">
-              Seeded baseline value. The rule-based health engine replaces it in Milestone 3.
+              Configured baseline minus penalties for open anomalies (prototype rule, simulated data).
             </p>
           </>
         ) : (
@@ -148,7 +172,33 @@ export function ComponentPanel() {
       </Section>
 
       <Section title="Anomalies">
-        <EmptyState title="No anomalies detected" hint="Anomaly detection: Milestone 3" />
+        {anomalies.length ? (
+          <ul className="space-y-1">
+            {anomalies.slice(0, 6).map((a) => (
+              <li key={a.anomaly_id}>
+                <button
+                  onClick={() => {
+                    selectAnomaly(a.anomaly_id);
+                    router.push("/health");
+                  }}
+                  className={`flex w-full flex-col gap-1 rounded px-2 py-1.5 text-left text-[12px] hover:bg-surface-elevated ${
+                    isOpen(a) ? "bg-surface-elevated/60" : "opacity-70"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <SeverityBadge severity={a.severity} />
+                    <AnomalyStatusBadge status={a.status} />
+                    <span className="num ml-auto text-[10px] text-fg-3">t {formatSimTime(a.t)}</span>
+                  </div>
+                  <span className="text-fg">{humanType(a.type)}</span>
+                  <span className="text-[11px] text-fg-3">{a.description}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState title="No anomalies detected" hint="Rules evaluate every simulated sample." />
+        )}
       </Section>
 
       <Section title="History">
@@ -156,7 +206,16 @@ export function ComponentPanel() {
       </Section>
 
       <Section title="Maintenance">
-        <EmptyState title="No maintenance recommendations" hint="Predictive maintenance: Milestone 4" />
+        {assessment?.recommendation ? (
+          <p className="rounded bg-surface-elevated/60 px-2 py-1.5 text-[12px]">
+            {assessment.recommendation}
+            <span className="mt-1 block text-[11px] text-fg-3">
+              From open anomalies. Forecasts arrive in Milestone 4.
+            </span>
+          </p>
+        ) : (
+          <EmptyState title="No maintenance recommendations" hint="Predictive maintenance: Milestone 4" />
+        )}
       </Section>
 
       <Section title="Mapping">

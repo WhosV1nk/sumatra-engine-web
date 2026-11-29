@@ -1,5 +1,8 @@
 import type {
+  Anomaly,
+  AnomalyStatus,
   Component,
+  FaultInfo,
   Sensor,
   SensorHistory,
   SimulationInfo,
@@ -39,7 +42,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 const get = <T>(path: string) => request<T>(path);
-const send = <T>(method: "POST" | "PATCH", path: string, body?: unknown) =>
+const send = <T>(method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) =>
   request<T>(path, {
     method,
     headers: body ? { "Content-Type": "application/json" } : undefined,
@@ -61,4 +64,13 @@ export const api = {
     send<SimulationInfo>("POST", `/simulations/${id}/${action}`),
   simUpdate: (id: string, body: { speed?: number; seed?: number }) =>
     send<SimulationInfo>("PATCH", `/simulations/${id}`, body),
+  faults: () => get<FaultInfo[]>("/simulations/faults"),
+  injectFault: (simId: string, faultId: string) =>
+    send<SimulationInfo>("POST", `/simulations/${simId}/faults`, { fault_id: faultId }),
+  clearFault: (simId: string, faultId: string) =>
+    send<SimulationInfo>("DELETE", `/simulations/${simId}/faults/${encodeURIComponent(faultId)}`),
+  anomalies: (vehicleId: string, status?: AnomalyStatus) =>
+    get<Anomaly[]>(`/vehicles/${vehicleId}/anomalies${status ? `?status=${status}` : ""}`),
+  dismissAnomaly: (id: string) =>
+    send<Anomaly>("PATCH", `/anomalies/${encodeURIComponent(id)}`, { status: "dismissed" }),
 };

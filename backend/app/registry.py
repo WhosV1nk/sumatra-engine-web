@@ -1,19 +1,16 @@
-"""Vehicle configuration registry and the Sprint 1 baseline health assessment.
+"""Vehicle configuration registry: components, sensors, 3D mapping, weights,
+baseline condition, validation limits and anomaly-rule thresholds.
 
-The health logic here is deliberately simple and transparent (PRD §5.4). It is
-replaced by the rule-based intelligence engine in Milestone 3; the contract
-(`HealthAssessment`, `VehicleHealth`) stays the same.
+Health itself is assessed by app.intel.health from live data (Milestone 3).
 """
 
 import json
-from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
 from .schemas import (
     Component,
     DataSource,
-    HealthAssessment,
     HealthStatus,
     Sensor,
     SensorStatus,
@@ -23,11 +20,6 @@ from .schemas import (
 )
 
 CONFIG_PATH = Path(__file__).parent / "data" / "vehicle_config_v1.json"
-HEALTH_METHOD = "baseline_seed_v1"
-DISCLAIMER = (
-    "Prototype weighted index computed from simulated baseline values. "
-    "Not a certified roadworthiness assessment."
-)
 
 # Status bands for a 0-100 health value. Lower bound inclusive.
 STATUS_BANDS: list[tuple[float, HealthStatus]] = [
@@ -83,6 +75,10 @@ class Registry:
                 vehicle_id=vid, sensor_ids=sensor_ids, **c
             )
         self.baseline: dict[str, float] = raw["baseline_health"]["values"]
+        self.validation: dict[str, dict] = {
+            k: v for k, v in raw.get("validation", {}).items() if not k.startswith("_")
+        }
+        self.rules: dict = raw["anomaly_rules"]
         self._validate()
 
     def _validate(self) -> None:
@@ -93,42 +89,21 @@ class Registry:
             unknown = set(s.component_ids) - self.components.keys()
             if unknown:
                 raise ValueError(f"{s.sensor_id} maps to unknown components {unknown}")
+        unknown = set(self.validation) - self.sensors.keys()
+        if unknown:
+            raise ValueError(f"validation rules for unknown sensors {unknown}")
         unknown = set(self.baseline) - self.components.keys()
         if unknown:
             raise ValueError(f"baseline health for unknown components {unknown}")
 
-    def component_health(self, component_id: str, now: datetime | None = None) -> HealthAssessment:
-        now = now or datetime.now(UTC)
-        value = self.baseline.get(component_id)
-        return HealthAssessment(
-            component_id=component_id,
-            timestamp=now,
-            health_value=value if value is not None else 0,
-            status=status_for(value),
-            confidence=None,  # baseline seed carries no model confidence
-            method=HEALTH_METHOD,
-            source=DataSource.simulation,
-            supporting_sensor_ids=self.components[component_id].sensor_ids,
-        )
-
-    def vehicle_health(self) -> VehicleHealth:
-        now = datetime.now(UTC)
-        index = round(weighted_health(self.baseline, self.weights), 1)
-        return VehicleHealth(
-            vehicle_id=self.vehicle.vehicle_id,
-            timestamp=now,
-            health_index=index,
-            status=status_for(index),
-            method=f"weighted_sum/{HEALTH_METHOD}",
-            disclaimer=DISCLAIMER,
-            source=DataSource.simulation,
-            components=[self.component_health(cid, now) for cid in self.components],
-        )
-
     def vehicle_state(
-        self, simulation_id: str, simulation_active: bool, statuses: dict[str, SensorStatus]
+        self,
+        health: VehicleHealth,
+        simulation_id: str,
+        simulation_active: bool,
+        mode: str,
+        statuses: dict[str, SensorStatus],
     ) -> VehicleState:
-        health = self.vehicle_health()
         available = sum(
             st in (SensorStatus.active, SensorStatus.simulated) for st in statuses.values()
         )
@@ -136,7 +111,7 @@ class Registry:
             vehicle_id=self.vehicle.vehicle_id,
             timestamp=health.timestamp,
             status=health.status,
-            mode="normal",
+            mode=mode,
             simulation_id=simulation_id,
             simulation_active=simulation_active,
             source=DataSource.simulation,

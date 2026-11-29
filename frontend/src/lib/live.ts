@@ -60,7 +60,7 @@ async function backfill() {
 function handle(ev: LiveEvent) {
   switch (ev.event_type) {
     case "snapshot": {
-      const { simulation, sensor_state } = ev.payload;
+      const { simulation, sensor_state, health, anomalies } = ev.payload;
       const latest: Record<string, { t: number; value: SensorValue }> = {};
       sensor_state.readings.forEach((r) => (latest[r.sensor_id] = { t: r.t, value: r.value }));
       useApp.setState({
@@ -69,6 +69,8 @@ function handle(ev: LiveEvent) {
         sensorStatus: sensor_state.statuses,
         latest,
         series: {},
+        health,
+        anomalies: Object.fromEntries(anomalies.map((a) => [a.anomaly_id, a])),
       });
       void backfill();
       return;
@@ -83,10 +85,38 @@ function handle(ev: LiveEvent) {
         vehicleState: st.vehicleState && {
           ...st.vehicleState,
           simulation_active: simulation.status === "running",
+          mode: simulation.mode,
           sensors_available: Object.values(statuses).filter((x) => x === "simulated" || x === "active")
             .length,
         },
-        ...(wasReset ? { latest: {}, series: {} } : {}),
+        ...(wasReset
+          ? { latest: {}, series: {}, anomalies: {}, selectedAnomalyId: null, sensorFocus: null }
+          : {}),
+      }));
+      return;
+    }
+    case "anomaly_update": {
+      const a = ev.payload.anomaly;
+      useApp.setState((st) => ({ anomalies: { ...st.anomalies, [a.anomaly_id]: a } }));
+      return;
+    }
+    case "health_update": {
+      const health = ev.payload.health;
+      useApp.setState((st) => ({
+        health,
+        vehicleState: st.vehicleState && { ...st.vehicleState, status: health.status },
+      }));
+      return;
+    }
+    case "sensor_status": {
+      const statuses = ev.payload.statuses;
+      useApp.setState((st) => ({
+        sensorStatus: statuses,
+        vehicleState: st.vehicleState && {
+          ...st.vehicleState,
+          sensors_available: Object.values(statuses).filter((x) => x === "simulated" || x === "active")
+            .length,
+        },
       }));
       return;
     }

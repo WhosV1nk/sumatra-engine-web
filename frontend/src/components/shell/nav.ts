@@ -13,7 +13,6 @@ export const NAV: NavItem[] = [
   {
     href: "/health",
     label: "Health & Diagnostics",
-    milestone: "M3",
     icon: "M10 17s-7-4.5-7-9a4 4 0 017-2.6A4 4 0 0117 8c0 4.5-7 9-7 9z",
   },
   {

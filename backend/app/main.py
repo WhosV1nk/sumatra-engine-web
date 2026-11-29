@@ -18,7 +18,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .registry import Registry, get_registry
 from .schemas import (
+    Anomaly,
+    AnomalyStatus,
+    AnomalyUpdate,
     Component,
+    FaultInfo,
+    FaultRequest,
     HealthAssessment,
     Scenario,
     Sensor,
@@ -31,10 +36,10 @@ from .schemas import (
     VehicleHealth,
     VehicleState,
 )
-from .sim.engine import SIM_VERSION
+from .sim.engine import FAULTS, SIM_VERSION
 from .sim.live import LiveSimulation
 
-API_VERSION = "1.1.0-m2"
+API_VERSION = "1.2.0-m3"
 
 
 @lru_cache
@@ -54,7 +59,7 @@ app = FastAPI(title="SUMATRA API", version=API_VERSION, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("SUMATRA_CORS_ORIGINS", "http://localhost:3000").split(","),
-    allow_methods=["GET", "POST", "PATCH"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -116,7 +121,9 @@ def get_vehicle(vehicle_id: str, reg: Reg):
 @api.get("/vehicles/{vehicle_id}/state", response_model=VehicleState)
 async def get_vehicle_state(vehicle_id: str, reg: Reg, live: Live):
     _vehicle(vehicle_id, reg)
-    return reg.vehicle_state(live.simulation_id, live.status == "running", live.statuses())
+    return reg.vehicle_state(
+        live.health, live.simulation_id, live.status == "running", live.mode, live.statuses()
+    )
 
 
 @api.get("/vehicles/{vehicle_id}/components", response_model=list[Component])
@@ -126,9 +133,9 @@ def list_components(vehicle_id: str, reg: Reg):
 
 
 @api.get("/vehicles/{vehicle_id}/health", response_model=VehicleHealth)
-def get_vehicle_health(vehicle_id: str, reg: Reg):
+async def get_vehicle_health(vehicle_id: str, reg: Reg, live: Live):
     _vehicle(vehicle_id, reg)
-    return reg.vehicle_health()
+    return live.health
 
 
 @api.get("/vehicles/{vehicle_id}/sensors", response_model=list[Sensor])
@@ -152,9 +159,42 @@ def get_component(component_id: str, reg: Reg):
 
 
 @api.get("/components/{component_id}/health", response_model=HealthAssessment)
-def get_component_health(component_id: str, reg: Reg):
+async def get_component_health(component_id: str, reg: Reg, live: Live):
     _component(component_id, reg)
-    return reg.component_health(component_id)
+    return next(c for c in live.health.components if c.component_id == component_id)
+
+
+# --- anomalies (PRD §12.4) ----------------------------------------------------
+
+
+@api.get("/vehicles/{vehicle_id}/anomalies", response_model=list[Anomaly])
+async def list_anomalies(
+    vehicle_id: str, reg: Reg, live: Live, status: AnomalyStatus | None = None
+):
+    _vehicle(vehicle_id, reg)
+    return live.anomalies(status)
+
+
+def _anomaly(anomaly_id: str, live: LiveSimulation) -> Anomaly:
+    try:
+        return live.detector.anomalies[anomaly_id]
+    except KeyError:
+        raise HTTPException(404, f"anomaly {anomaly_id} not found") from None
+
+
+@api.get("/anomalies/{anomaly_id}", response_model=Anomaly)
+async def get_anomaly(anomaly_id: str, live: Live):
+    return _anomaly(anomaly_id, live)
+
+
+@api.patch("/anomalies/{anomaly_id}", response_model=Anomaly)
+async def update_anomaly(anomaly_id: str, body: AnomalyUpdate, live: Live):
+    a = _anomaly(anomaly_id, live)
+    if body.status != AnomalyStatus.dismissed:
+        raise HTTPException(422, "only status 'dismissed' can be set; other states follow the data")
+    if a.status not in (AnomalyStatus.new, AnomalyStatus.active):
+        raise HTTPException(409, f"anomaly is already {a.status}")
+    return live.dismiss_anomaly(anomaly_id)
 
 
 # --- sensors ------------------------------------------------------------------
@@ -189,6 +229,39 @@ def list_scenarios():
             description="Deterministic normal driving: accelerate, cruise, brake and turn phases.",
         )
     ]
+
+
+@api.get("/simulations/faults", response_model=list[FaultInfo])
+def list_faults():
+    return [
+        FaultInfo(
+            fault_id=f.fault_id,
+            name=f.name,
+            description=f.description,
+            component_id=f.component_id,
+            sensor_ids=list(f.sensor_ids),
+            one_shot=f.one_shot,
+        )
+        for f in FAULTS.values()
+    ]
+
+
+@api.post("/simulations/{simulation_id}/faults", response_model=SimulationInfo)
+async def inject_fault(simulation_id: str, body: FaultRequest, live: Live):
+    sim = _simulation(simulation_id, live)
+    if body.fault_id not in FAULTS:
+        raise HTTPException(404, f"fault {body.fault_id} not found")
+    sim.inject_fault(body.fault_id)
+    return sim.info()
+
+
+@api.delete("/simulations/{simulation_id}/faults/{fault_id}", response_model=SimulationInfo)
+async def clear_fault(simulation_id: str, fault_id: str, live: Live):
+    sim = _simulation(simulation_id, live)
+    if fault_id not in FAULTS:
+        raise HTTPException(404, f"fault {fault_id} not found")
+    sim.clear_fault(fault_id)
+    return sim.info()
 
 
 @api.get("/simulations/{simulation_id}", response_model=SimulationInfo)

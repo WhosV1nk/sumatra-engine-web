@@ -6,6 +6,8 @@ import { SimBadge } from "@/components/ui/SimBadge";
 import { EmptyState, Field } from "@/components/ui/Card";
 import { SimControls } from "@/components/sensors/SimControls";
 import { SensorChart, Sparkline } from "@/components/sensors/SensorChart";
+import { FocusChart } from "@/components/sensors/FocusChart";
+import { SEVERITY_META } from "@/lib/status";
 import { SENSOR_STATUS_META } from "@/lib/status";
 import { formatSimTime, formatValue, humanize } from "@/lib/format";
 import { useApp } from "@/lib/store";
@@ -26,7 +28,7 @@ function StatusDot({ status }: { status: keyof typeof SENSOR_STATUS_META }) {
 }
 
 function StructuredValue({ value }: { value: SensorValue | undefined }) {
-  if (value === undefined || typeof value !== "object") {
+  if (value === undefined || value === null || typeof value !== "object") {
     return <p className="num text-2xl">{formatValue(value)}</p>;
   }
   return (
@@ -218,25 +220,70 @@ function SensorDetail({ sensor }: { sensor: Sensor }) {
   );
 }
 
+/** Event markers (anomaly onsets) on the run timeline. Clicking one moves the chart there. */
 function Timeline() {
   const simTime = useApp((s) => s.simTime);
+  const anomalies = useApp((s) => s.anomalies);
+  const focus = useApp((s) => s.sensorFocus);
+  const focusSensor = useApp((s) => s.focusSensor);
+  const selectAnomaly = useApp((s) => s.selectAnomaly);
+  const markers = useMemo(() => Object.values(anomalies).sort((a, b) => a.onset_t - b.onset_t), [anomalies]);
+  const span = Math.max(simTime, 1);
+
   return (
     <div className="flex items-center gap-4 border-t border-line bg-surface px-4 py-2.5 text-[12px]">
       <span className="text-[11px] font-semibold tracking-[0.12em] text-fg-2 uppercase">Timeline</span>
-      <div className="relative h-1.5 flex-1 rounded-full bg-surface-elevated">
-        <div
-          className="absolute inset-y-0 left-0 rounded-full bg-accent/40"
-          style={{ width: simTime ? "100%" : "0%" }}
-        />
+      <div className="relative h-4 flex-1">
+        <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-surface-elevated">
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-accent/30"
+            style={{ width: simTime ? "100%" : "0%" }}
+          />
+        </div>
+        {focus && (
+          <span
+            className="absolute top-0 h-4 w-px bg-attention"
+            style={{ left: `${Math.min(100, (focus.t / span) * 100)}%` }}
+            aria-hidden
+          />
+        )}
+        {markers.map((a) => (
+          <button
+            key={a.anomaly_id}
+            title={`${a.anomaly_id} · ${a.type.replace(/_/g, " ")} · t ${formatSimTime(a.onset_t)}`}
+            aria-label={`Event ${a.anomaly_id} at t ${formatSimTime(a.onset_t)}`}
+            onClick={() => {
+              selectAnomaly(a.anomaly_id);
+              focusSensor(a.sensor_ids[0], a.onset_t);
+            }}
+            className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-bg hover:scale-125"
+            style={{
+              left: `${Math.min(100, (a.onset_t / span) * 100)}%`,
+              background: SEVERITY_META[a.severity].hex,
+            }}
+          />
+        ))}
       </div>
       <span className="num text-fg-2">0:00 → {formatSimTime(simTime)}</span>
-      <span className="text-fg-3">No events. Markers arrive with anomalies (M3) and crash events (M5).</span>
+      <span className="text-fg-3">
+        {markers.length ? `${markers.length} event${markers.length > 1 ? "s" : ""}` : "No events yet"}
+      </span>
     </div>
   );
 }
 
 export default function SensorsPage() {
-  const { load, sensors, components, selectedSensorId, selectedComponentId, selectComponent, sim } = useApp();
+  const {
+    load,
+    sensors,
+    components,
+    selectedSensorId,
+    selectedComponentId,
+    selectComponent,
+    sim,
+    sensorFocus,
+    clearSensorFocus,
+  } = useApp();
   const [query, setQuery] = useState("");
   const [windowS, setWindowS] = useState(60);
   const filterComponent = components.find((c) => c.component_id === selectedComponentId);
@@ -315,6 +362,14 @@ export default function SensorsPage() {
                   : "Hover the chart to inspect a reading at a timestamp."}
               </p>
             </div>
+            {sensorFocus && (
+              <button
+                onClick={clearSensorFocus}
+                className="ml-auto rounded-md border border-attention/50 bg-attention/10 px-2.5 py-1 text-[11px] text-attention hover:bg-attention/20"
+              >
+                Viewing t {formatSimTime(sensorFocus.t)} · Back to live
+              </button>
+            )}
             {numeric && (
               <div className="flex rounded-md border border-line p-0.5">
                 {WINDOWS.map((w) => (
@@ -336,7 +391,16 @@ export default function SensorsPage() {
             {!sensor ? (
               <EmptyState title="No sensor selected" />
             ) : numeric ? (
-              <SensorChart sensorId={sensor.sensor_id} unit={sensor.unit} windowS={windowS} />
+              sensorFocus ? (
+                <FocusChart
+                  sensorId={sensor.sensor_id}
+                  unit={sensor.unit}
+                  t={sensorFocus.t}
+                  windowS={windowS}
+                />
+              ) : (
+                <SensorChart sensorId={sensor.sensor_id} unit={sensor.unit} windowS={windowS} />
+              )
             ) : (
               <div className="rounded-lg border border-line bg-surface p-4">
                 <p className="mb-3 text-[12px] text-fg-3">Current value (non-numeric signal)</p>

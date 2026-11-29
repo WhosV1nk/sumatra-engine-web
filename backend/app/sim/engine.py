@@ -34,7 +34,43 @@ STEER_RATE = 90.0  # steering-wheel deg/s
 
 SEATS = ("driver", "front_passenger", "rear_left", "rear_right")
 
-SensorValue = float | bool | str | dict[str, Any]
+SensorValue = float | bool | str | dict[str, Any] | None  # None = missing sample
+
+
+@dataclass(frozen=True)
+class FaultSpec:
+    fault_id: str
+    name: str
+    description: str
+    component_id: str
+    sensor_ids: tuple[str, ...]
+    one_shot: bool = False
+
+
+# Simulated faults (PRD §13.2 "Anomaly" mode). Output faults modify sensor values
+# after the random draws, so injecting one never changes the underlying driving
+# sequence; `emergency_brake` is the exception: it changes vehicle dynamics.
+FAULTS: dict[str, FaultSpec] = {
+    f.fault_id: f
+    for f in [
+        FaultSpec("engine_overheat", "Engine overheating", "Cooling failure: engine temperature climbs about 0.5 °C/s toward 120 °C.",
+                  "powertrain.engine", ("sensor.engine_temp",)),
+        FaultSpec("battery_undervoltage", "Charging fault", "Battery voltage sags about 0.08 V/s, to at most -2.4 V.",
+                  "electrical.battery", ("sensor.battery_voltage",)),
+        FaultSpec("suspension_wear", "Suspension wear", "Vibration amplitude grows to 3.5x over about 30 s.",
+                  "suspension.system", ("sensor.suspension_vibration",)),
+        FaultSpec("wheel_speed_fl_fault", "Wheel-speed sensor fault (FL)", "FL wheel-speed reads about 40 % low.",
+                  "wheel.front_left", ("sensor.wheel_speed.fl",)),
+        FaultSpec("gps_dropout", "GPS dropout", "GPS stops producing samples.",
+                  "structure.chassis", ("sensor.gps",)),
+        FaultSpec("brake_sensor_invalid", "Brake sensor invalid", "Brake input reports an impossible value.",
+                  "braking.system", ("sensor.brake_input",)),
+        FaultSpec("emergency_brake", "Emergency stop", "Full braking for 3 s (changes vehicle dynamics).",
+                  "braking.system", ("sensor.accel.x", "sensor.brake_input"), one_shot=True),
+    ]
+}
+EMERGENCY_S = 3.0
+OVERHEAT_C = 120.0  # cooling-failure plateau
 
 
 @dataclass(frozen=True)
@@ -88,6 +124,21 @@ class SensorSimulator:
         self.state = VehicleDynamics(lat=c.start_lat, lon=c.start_lon)
         self.phase = _Phase("idle", 2.0, 0.0)
         self.ticks = 0
+        self.faults: dict[str, float] = {}  # fault_id -> sim time injected
+
+    # --- fault injection ---------------------------------------------------
+
+    def inject(self, fault_id: str) -> None:
+        if fault_id not in FAULTS:
+            raise KeyError(fault_id)
+        self.faults.setdefault(fault_id, self.state.t)
+
+    def clear(self, fault_id: str) -> None:
+        self.faults.pop(fault_id, None)
+
+    def _since(self, fault_id: str) -> float | None:
+        t0 = self.faults.get(fault_id)
+        return None if t0 is None else self.state.t - t0
 
     @property
     def t(self) -> float:
@@ -130,7 +181,15 @@ class SensorSimulator:
         # longitudinal: track target speed with accel/jerk limits
         err = ph.target_kmh / 3.6 - s.v
         s.a_cmd = max(-NORMAL_DECEL, min(MAX_ACCEL, 0.45 * err))
-        da = max(-JERK_LIMIT * dt, min(JERK_LIMIT * dt, s.a_cmd - s.a))
+        jerk = JERK_LIMIT
+        emergency = self._since("emergency_brake")
+        if emergency is not None:
+            if emergency < EMERGENCY_S:
+                s.a_cmd, jerk = -MAX_DECEL, 30.0
+                self.phase.target_kmh = 0.0
+            else:
+                self.clear("emergency_brake")
+        da = max(-jerk * dt, min(jerk * dt, s.a_cmd - s.a))
         s.a += da
         s.v = max(0.0, s.v + s.a * dt)
         if s.v == 0.0 and s.a < 0:
@@ -197,4 +256,20 @@ class SensorSimulator:
             "sensor.seat_belt": {seat: bool(c.occupancy.get(seat)) for seat in SEATS},
             "sensor.gps": {"lat": round(s.lat, 7), "lon": round(s.lon, 7)},
         }
+        self._apply_output_faults(values)
         return {k: round(v, 4) if isinstance(v, float) else v for k, v in values.items()}
+
+    def _apply_output_faults(self, values: dict[str, SensorValue]) -> None:
+        if (d := self._since("engine_overheat")) is not None:
+            base = values["sensor.engine_temp"]
+            values["sensor.engine_temp"] = base + min(0.5 * d, max(0.0, OVERHEAT_C - base))
+        if (d := self._since("battery_undervoltage")) is not None:
+            values["sensor.battery_voltage"] -= min(2.4, 0.08 * d)
+        if (d := self._since("suspension_wear")) is not None:
+            values["sensor.suspension_vibration"] *= 1.0 + min(2.5, 0.085 * d)
+        if self._since("wheel_speed_fl_fault") is not None:
+            values["sensor.wheel_speed.fl"] *= 0.6
+        if self._since("gps_dropout") is not None:
+            values["sensor.gps"] = None
+        if self._since("brake_sensor_invalid") is not None:
+            values["sensor.brake_input"] = -999.0

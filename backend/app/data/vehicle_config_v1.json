@@ -46,6 +46,41 @@
     { "sensor_id": "sensor.seat_belt", "name": "Seat Belt State", "type": "seat_belt", "category": "cabin", "unit": "bool", "sampling_hz": 1, "component_ids": ["cabin"] },
     { "sensor_id": "sensor.gps", "name": "GPS", "type": "gnss", "category": "position", "unit": "lat/lon", "sampling_hz": 1, "component_ids": ["structure.chassis"] }
   ],
+  "validation": {
+    "_note": "physical = what the sensor can report (outside => invalid reading). operating = normal range (outside => range anomaly).",
+    "sensor.accel.x": { "physical": [-160, 160] },
+    "sensor.accel.y": { "physical": [-160, 160] },
+    "sensor.accel.z": { "physical": [-160, 160] },
+    "sensor.gyro.x": { "physical": [-2000, 2000] },
+    "sensor.gyro.y": { "physical": [-2000, 2000] },
+    "sensor.gyro.z": { "physical": [-2000, 2000] },
+    "sensor.vehicle_speed": { "physical": [0, 300], "operating": [0, 180] },
+    "sensor.wheel_speed.fl": { "physical": [0, 300] },
+    "sensor.wheel_speed.fr": { "physical": [0, 300] },
+    "sensor.wheel_speed.rl": { "physical": [0, 300] },
+    "sensor.wheel_speed.rr": { "physical": [0, 300] },
+    "sensor.suspension_vibration": { "physical": [0, 50] },
+    "sensor.engine_temp": { "physical": [-40, 200], "operating": [-30, 105] },
+    "sensor.battery_voltage": { "physical": [0, 20], "operating": [12.4, 14.8] },
+    "sensor.battery_temp": { "physical": [-40, 100], "operating": [-20, 45] },
+    "sensor.brake_input": { "physical": [0, 100] },
+    "sensor.steering_input": { "physical": [-720, 720] },
+    "sensor.seat_occupancy": { "type": "object" },
+    "sensor.seat_belt": { "type": "object" },
+    "sensor.gps": { "type": "object" }
+  },
+  "anomaly_rules": {
+    "_note": "Illustrative thresholds for the V1 prototype; not validated limits.",
+    "range": { "min_duration_s": 1.0 },
+    "missing": { "min_duration_s": 1.0 },
+    "invalid": { "min_duration_s": 0.3 },
+    "hard_deceleration": { "threshold_ms2": -5.5, "high_ms2": -8.0, "min_duration_s": 0.2, "clear_after_s": 2.0 },
+    "vibration": { "base_rms": 0.15, "per_kmh": 0.012, "ratio_threshold": 2.5, "ratio_high": 3.2, "min_duration_s": 5.0 },
+    "wheel_speed_consistency": { "min_speed_kmh": 10, "abs_kmh": 3.0, "rel": 0.15, "min_duration_s": 2.0 },
+    "promote_active_after_s": 3.0,
+    "clear_after_s": 5.0,
+    "severity_penalty": { "low": 8, "medium": 20, "high": 40 }
+  },
   "baseline_health": {
     "_note": "Sprint 1 seed values. Replaced by the rule-based health engine in Milestone 3.",
     "values": {

@@ -3,7 +3,9 @@
 import { create } from "zustand";
 import { api } from "./api";
 import type {
+  Anomaly,
   Component,
+  FaultInfo,
   HealthAssessment,
   Sensor,
   SensorStatus,
@@ -17,7 +19,7 @@ import type {
 // PRD §15.1. Backend data and UI state are kept in separate slices: the frontend
 // never computes health itself, it only displays what the API returned.
 
-export type Overlay = "none" | "health" | "sensor";
+export type Overlay = "none" | "health" | "sensor" | "anomaly";
 export type CameraView = "iso" | "front" | "rear" | "left" | "right" | "top" | "interior";
 export type LiveConnection = "idle" | "connecting" | "open" | "closed";
 type LoadState = "idle" | "loading" | "ready" | "error";
@@ -50,12 +52,18 @@ interface LiveSlice {
   latest: Record<string, { t: number; value: SensorValue }>;
   series: Record<string, Point[]>;
   simError: string | null;
+  /** Milestone 3: detected anomalies by id (backend-authoritative). */
+  anomalies: Record<string, Anomaly>;
+  faults: FaultInfo[];
 }
 
 interface UiSlice {
   selectedComponentId: string | null;
   hoveredComponentId: string | null;
   selectedSensorId: string | null;
+  selectedAnomalyId: string | null;
+  /** Evidence navigation: show this sensor around time t on the Sensors page. */
+  sensorFocus: { sensorId: string; t: number } | null;
   overlay: Overlay;
   xray: boolean;
   cameraView: CameraView;
@@ -72,6 +80,11 @@ interface Actions {
   setCameraView: (v: CameraView) => void;
   simControl: (action: "start" | "pause" | "reset") => Promise<void>;
   simUpdate: (body: { speed?: number; seed?: number }) => Promise<void>;
+  selectAnomaly: (id: string | null) => void;
+  focusSensor: (sensorId: string, t: number) => void;
+  clearSensorFocus: () => void;
+  setFault: (faultId: string, on: boolean) => Promise<void>;
+  dismissAnomaly: (id: string) => Promise<void>;
 }
 
 export type AppState = BackendSlice & LiveSlice & UiSlice & Actions;
@@ -103,10 +116,14 @@ export const useApp = create<AppState>((set, get) => ({
   latest: {},
   series: {},
   simError: null,
+  anomalies: {},
+  faults: [],
 
   selectedComponentId: null,
   hoveredComponentId: null,
   selectedSensorId: null,
+  selectedAnomalyId: null,
+  sensorFocus: null,
   overlay: "health",
   xray: false,
   cameraView: "iso",
@@ -119,11 +136,12 @@ export const useApp = create<AppState>((set, get) => ({
       const [vehicle] = await api.vehicles();
       if (!vehicle) throw new Error("No vehicle configured");
       const id = vehicle.vehicle_id;
-      const [vehicleState, components, sensors, health] = await Promise.all([
+      const [vehicleState, components, sensors, health, faults] = await Promise.all([
         api.vehicleState(id),
         api.components(id),
         api.sensors(id),
         api.vehicleHealth(id),
+        api.faults(),
       ]);
       set({
         load: "ready",
@@ -132,6 +150,7 @@ export const useApp = create<AppState>((set, get) => ({
         components,
         sensors,
         health,
+        faults,
         lastSync: Date.now(),
         selectedSensorId: get().selectedSensorId ?? sensors[0]?.sensor_id ?? null,
       });
@@ -164,6 +183,27 @@ export const useApp = create<AppState>((set, get) => ({
       set({ simError: e instanceof Error ? e.message : String(e) });
     }
   },
+  selectAnomaly: (selectedAnomalyId) => set({ selectedAnomalyId }),
+  focusSensor: (sensorId, t) => set({ selectedSensorId: sensorId, sensorFocus: { sensorId, t } }),
+  clearSensorFocus: () => set({ sensorFocus: null }),
+  setFault: async (faultId, on) => {
+    const id = get().vehicleState?.simulation_id;
+    if (!id) return;
+    try {
+      const sim = on ? await api.injectFault(id, faultId) : await api.clearFault(id, faultId);
+      set({ sim, simError: null });
+    } catch (e) {
+      set({ simError: e instanceof Error ? e.message : String(e) });
+    }
+  },
+  dismissAnomaly: async (anomalyId) => {
+    try {
+      const a = await api.dismissAnomaly(anomalyId);
+      set((s) => ({ anomalies: { ...s.anomalies, [a.anomaly_id]: a }, simError: null }));
+    } catch (e) {
+      set({ simError: e instanceof Error ? e.message : String(e) });
+    }
+  },
   simUpdate: async (body) => {
     const id = get().vehicleState?.simulation_id;
     if (!id) return;
@@ -184,4 +224,12 @@ export function healthFor(state: AppState, componentId: string): HealthAssessmen
 
 export function componentByNode(state: AppState, node: string): Component | undefined {
   return state.components.find((c) => c.mapped_3d_node === node);
+}
+
+export const isOpen = (a: Anomaly) => a.status === "new" || a.status === "active";
+
+export function anomaliesFor(state: Pick<AppState, "anomalies">, componentId: string): Anomaly[] {
+  return Object.values(state.anomalies)
+    .filter((a) => a.component_id === componentId)
+    .sort((a, b) => b.t - a.t);
 }

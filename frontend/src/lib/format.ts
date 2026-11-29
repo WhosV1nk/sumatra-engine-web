@@ -1,7 +1,7 @@
 import type { SensorValue } from "./types";
 
 export function formatValue(v: SensorValue | undefined): string {
-  if (v === undefined) return "—";
+  if (v === undefined || v === null) return "—";
   if (typeof v === "number") {
     const a = Math.abs(v);
     return a >= 100 ? v.toFixed(1) : a >= 10 ? v.toFixed(2) : v.toFixed(3);

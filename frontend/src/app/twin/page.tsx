@@ -4,7 +4,7 @@ import { TwinViewport } from "@/components/twin/TwinViewport";
 import { ComponentPanel } from "@/components/twin/ComponentPanel";
 import { CAMERA_PRESETS } from "@/components/twin/camera";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { SENSOR_STATUS_META, STATUS_META } from "@/lib/status";
+import { SENSOR_STATUS_META, SEVERITY_META, STATUS_META } from "@/lib/status";
 import { healthFor, useApp, type CameraView } from "@/lib/store";
 import type { HealthStatus } from "@/lib/types";
 
@@ -13,7 +13,7 @@ const OVERLAYS: { id: string; label: string; milestone?: string }[] = [
   { id: "health", label: "Health" },
   { id: "damage", label: "Damage", milestone: "M5" },
   { id: "sensor", label: "Sensor status" },
-  { id: "anomaly", label: "Anomaly", milestone: "M3" },
+  { id: "anomaly", label: "Anomaly" },
   { id: "risk", label: "Predictive risk", milestone: "M4" },
 ];
 
@@ -164,6 +164,18 @@ export default function TwinPage() {
               {(Object.keys(STATUS_META) as HealthStatus[]).map((s) => (
                 <StatusBadge key={s} status={s} />
               ))}
+            </div>
+          ) : overlay === "anomaly" ? (
+            <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-line bg-surface/90 px-2.5 py-2 text-[11px]">
+              {(Object.keys(SEVERITY_META) as (keyof typeof SEVERITY_META)[]).map((k) => (
+                <span key={k} className="flex items-center gap-1" style={{ color: SEVERITY_META[k].hex }}>
+                  <span aria-hidden className="text-[9px]">
+                    {SEVERITY_META[k].glyph}
+                  </span>
+                  {SEVERITY_META[k].label}
+                </span>
+              ))}
+              <span className="text-fg-3">· worst open anomaly per component; dark = none</span>
             </div>
           ) : overlay === "sensor" ? (
             <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-line bg-surface/90 px-2.5 py-2 text-[11px]">

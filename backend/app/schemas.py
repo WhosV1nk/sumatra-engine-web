@@ -64,11 +64,15 @@ class HealthAssessment(BaseModel):
     component_id: str
     timestamp: datetime
     health_value: float = Field(ge=0, le=100)
+    baseline_value: float | None = None  # configured starting condition
     status: HealthStatus
-    confidence: float | None = Field(default=None, ge=0, le=1)
+    confidence: float | None = Field(default=None, ge=0, le=1)  # data coverage, not accuracy
     method: str
     source: DataSource
+    data_quality: str = "none"  # good | partial | none | no_sensors
     supporting_sensor_ids: list[str] = Field(default_factory=list)
+    anomaly_ids: list[str] = Field(default_factory=list)
+    recommendation: str | None = None
 
 
 class VehicleHealth(BaseModel):
@@ -104,7 +108,7 @@ class SystemHealth(BaseModel):
 
 # --- Milestone 2: sensor simulation -----------------------------------------
 
-SensorValue = float | bool | str | dict[str, Any]
+SensorValue = float | bool | str | dict[str, Any] | None
 
 
 class SimStatus(StrEnum):
@@ -121,7 +125,7 @@ class SensorReading(BaseModel):
     t: float
     value: SensorValue
     unit: str
-    quality: str = "valid"
+    quality: str = "valid"  # valid | missing | invalid
     source: DataSource
 
 
@@ -168,8 +172,81 @@ class SimulationInfo(BaseModel):
     sim_epoch: datetime | None
     simulation_version: str
     source: DataSource
+    active_faults: list[str] = Field(default_factory=list)
+    fault_log: list["FaultEvent"] = Field(default_factory=list)
 
 
 class SimulationUpdate(BaseModel):
     speed: float | None = Field(default=None, ge=0.1, le=20)
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+
+
+# --- Milestone 3: intelligence engine ---------------------------------------
+
+
+class Severity(StrEnum):
+    low = "low"
+    medium = "medium"
+    high = "high"
+
+
+class AnomalyStatus(StrEnum):
+    new = "new"
+    active = "active"
+    resolved = "resolved"
+    dismissed = "dismissed"
+
+
+class AnomalyEvidence(BaseModel):
+    rule: str
+    threshold: float | str | None
+    observed: float | str | None  # latest violating observation
+    peak: float | str | None  # worst observation so far
+    window_start_t: float
+    window_end_t: float
+    clear_after_s: float | None = None
+
+
+class Anomaly(BaseModel):
+    """PRD §5.5 / §11.6. Times are simulation seconds (`t`)."""
+
+    anomaly_id: str
+    t: float  # detection time
+    onset_t: float  # when the condition first held
+    component_id: str
+    sensor_ids: list[str]
+    type: str
+    severity: Severity
+    confidence: float = Field(ge=0, le=1)  # detection strength
+    description: str
+    recommendation: str
+    evidence: AnomalyEvidence
+    status: AnomalyStatus
+    resolved_t: float | None = None
+    source: DataSource = DataSource.simulation
+
+
+class AnomalyUpdate(BaseModel):
+    status: AnomalyStatus  # only "dismissed" is accepted
+
+
+class FaultInfo(BaseModel):
+    fault_id: str
+    name: str
+    description: str
+    component_id: str
+    sensor_ids: list[str]
+    one_shot: bool
+
+
+class FaultEvent(BaseModel):
+    fault_id: str
+    action: str  # inject | clear
+    t: float
+
+
+class FaultRequest(BaseModel):
+    fault_id: str
+
+
+SimulationInfo.model_rebuild()

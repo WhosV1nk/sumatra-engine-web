@@ -1,4 +1,4 @@
-import type { HealthStatus, SensorStatus } from "./types";
+import type { AnomalyStatus, HealthStatus, SensorStatus, Severity } from "./types";
 
 // PRD §5.2 health colour logic. Always paired with a label in the UI.
 export const STATUS_META: Record<HealthStatus, { label: string; hex: string; glyph: string }> = {
@@ -29,3 +29,16 @@ export function worstSensorStatus(statuses: (SensorStatus | undefined)[]): Senso
   for (const s of SEVERITY) if (statuses.some((x) => (x ?? "offline") === s)) return s;
   return "offline";
 }
+
+export const SEVERITY_META: Record<Severity, { label: string; hex: string; glyph: string }> = {
+  low: { label: "Low", hex: "#d6b33a", glyph: "▲" },
+  medium: { label: "Medium", hex: "#e0823d", glyph: "◆" },
+  high: { label: "High", hex: "#e5534b", glyph: "■" },
+};
+
+export const ANOMALY_STATUS_LABEL: Record<AnomalyStatus, string> = {
+  new: "New",
+  active: "Active",
+  resolved: "Resolved",
+  dismissed: "Dismissed",
+};
