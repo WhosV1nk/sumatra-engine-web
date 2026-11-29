@@ -81,6 +81,26 @@
     "clear_after_s": 5.0,
     "severity_penalty": { "low": 8, "medium": 20, "high": 40 }
   },
+  "predictive": {
+    "_note": "Illustrative trend-based forecasts on simulated data; not validated maintenance predictions.",
+    "sample_period_s": 1.0,
+    "window_s": 60,
+    "min_samples": 45,
+    "history_s": 600,
+    "horizon_s": 600,
+    "min_r2": 0.6,
+    "min_t_stat": 4.0,
+    "segment_min_fraction": 0.25,
+    "risk_high_s": 60,
+    "risk_medium_s": 300,
+    "close_after_s": 30,
+    "indicators": [
+      { "indicator_id": "engine_temp", "component_id": "powertrain.engine", "name": "Engine temperature", "kind": "sensor", "sensor_id": "sensor.engine_temp", "unit": "°C", "limit": 105, "direction": "rising", "forecast_from": 80, "forecast_from_note": "Engine warming up: overheating forecasts start at normal operating temperature (80 °C).", "action": "Schedule a cooling-system inspection (coolant, fan, thermostat, water pump)." },
+      { "indicator_id": "battery_voltage", "component_id": "electrical.battery", "name": "Battery voltage", "kind": "sensor", "sensor_id": "sensor.battery_voltage", "unit": "V", "limit": 12.4, "direction": "falling", "action": "Test the battery and charging system (alternator output, connections)." },
+      { "indicator_id": "battery_temp", "component_id": "electrical.battery", "name": "Battery temperature", "kind": "sensor", "sensor_id": "sensor.battery_temp", "unit": "°C", "limit": 45, "direction": "rising", "action": "Inspect battery condition and its thermal environment." },
+      { "indicator_id": "suspension_vibration_ratio", "component_id": "suspension.system", "name": "Vibration ratio (speed-normalised)", "kind": "vibration_ratio", "sensor_id": "sensor.suspension_vibration", "unit": "x", "limit": 2.5, "direction": "rising", "action": "Schedule a suspension inspection (dampers, bushings, mounts)." }
+    ]
+  },
   "baseline_health": {
     "_note": "Sprint 1 seed values. Replaced by the rule-based health engine in Milestone 3.",
     "values": {

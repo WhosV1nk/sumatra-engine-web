@@ -60,7 +60,7 @@ async function backfill() {
 function handle(ev: LiveEvent) {
   switch (ev.event_type) {
     case "snapshot": {
-      const { simulation, sensor_state, health, anomalies } = ev.payload;
+      const { simulation, sensor_state, health, anomalies, maintenance } = ev.payload;
       const latest: Record<string, { t: number; value: SensorValue }> = {};
       sensor_state.readings.forEach((r) => (latest[r.sensor_id] = { t: r.t, value: r.value }));
       useApp.setState({
@@ -71,6 +71,7 @@ function handle(ev: LiveEvent) {
         series: {},
         health,
         anomalies: Object.fromEntries(anomalies.map((a) => [a.anomaly_id, a])),
+        maintenance,
       });
       void backfill();
       return;
@@ -98,6 +99,10 @@ function handle(ev: LiveEvent) {
     case "anomaly_update": {
       const a = ev.payload.anomaly;
       useApp.setState((st) => ({ anomalies: { ...st.anomalies, [a.anomaly_id]: a } }));
+      return;
+    }
+    case "maintenance_update": {
+      useApp.setState({ maintenance: ev.payload });
       return;
     }
     case "health_update": {

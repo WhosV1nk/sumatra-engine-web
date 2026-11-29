@@ -9,6 +9,7 @@ import { SimBadge } from "@/components/ui/SimBadge";
 import { STATUS_META } from "@/lib/status";
 import { isOpen, useApp } from "@/lib/store";
 import { SeverityBadge, humanType } from "@/components/health/Badges";
+import { RiskBadge } from "@/components/maintenance/Badges";
 import { formatSimTime } from "@/lib/format";
 
 export default function OverviewPage() {
@@ -150,8 +151,15 @@ export default function OverviewPage() {
         >
           <ActiveAnomalies />
         </Card>
-        <Card title="Maintenance">
-          <EmptyState title="No maintenance recommendations" hint="Forecasts arrive in Milestone 4" />
+        <Card
+          title="Maintenance"
+          action={
+            <Link href="/maintenance" className="text-[12px] text-accent hover:underline">
+              Forecasts →
+            </Link>
+          }
+        >
+          <OpenRecommendations />
         </Card>
         <Card title="Recent incident">
           <EmptyState title="No incident history" hint="Crash simulator arrives in Milestone 5" />
@@ -212,6 +220,39 @@ function ActiveAnomalies() {
         </li>
       ))}
       {open.length > 4 && <li className="px-2 text-[11px] text-fg-3">+{open.length - 4} more</li>}
+    </ul>
+  );
+}
+
+function OpenRecommendations() {
+  const router = useRouter();
+  const maintenance = useApp((s) => s.maintenance);
+  const components = useApp((s) => s.components);
+  const selectComponent = useApp((s) => s.selectComponent);
+  const open = (maintenance?.recommendations ?? []).filter((r) => r.status === "open");
+  if (!open.length) {
+    return (
+      <EmptyState title="No maintenance recommendations" hint="Trend forecasts run on simulated data." />
+    );
+  }
+  return (
+    <ul className="space-y-1">
+      {open.slice(0, 4).map((r) => (
+        <li key={r.recommendation_id}>
+          <button
+            onClick={() => {
+              selectComponent(r.component_id);
+              router.push("/maintenance");
+            }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] hover:bg-surface-elevated"
+          >
+            <RiskBadge risk={r.risk} />
+            <span className="min-w-0 flex-1 truncate">
+              {components.find((c) => c.component_id === r.component_id)?.name}
+            </span>
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }

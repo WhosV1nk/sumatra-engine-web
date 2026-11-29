@@ -15,6 +15,10 @@ Base path `/api/v1`. The schemas live in `backend/app/schemas.py` and are mirror
 | `GET /vehicles/{id}/sensor-state` | `SensorState`: latest reading and status per sensor | M2 |
 | `GET /components/{id}` | `Component` (added; not in PRD §12) | S1 |
 | `GET /components/{id}/health` | `HealthAssessment` (baseline, confidence, data quality, anomaly ids, recommendation) | S1 / M3 |
+| `GET /components/{id}/health/history?window_s=600` | `HealthHistory`: 1 s samples of health, status and confidence | M4 |
+| `GET /components/{id}/trend` | `IndicatorTrend[]`: 1 s indicator samples plus the robust fit | M4 |
+| `GET /components/{id}/forecast` | `IndicatorForecast[]`: state, ETA with range, risk, confidence, projection, assumptions | M4 |
+| `GET /vehicles/{id}/maintenance` | `MaintenanceSummary`: component risks, recommendations, disclaimer | M4 |
 | `GET /vehicles/{id}/anomalies?status=` | `Anomaly[]`, newest first | M3 |
 | `GET /anomalies/{id}` | `Anomaly` with evidence | M3 |
 | `PATCH /anomalies/{id}` | body `{status: "dismissed"}`. Other states follow the data (422). Already closed → 409 | M3 |
@@ -28,7 +32,7 @@ Base path `/api/v1`. The schemas live in `backend/app/schemas.py` and are mirror
 | `POST /simulations/{id}/faults` | body `{fault_id}`. Injects at the current sim time | M3 |
 | `DELETE /simulations/{id}/faults/{fault_id}` | clears a fault | M3 |
 | WS `/ws/vehicles/{id}/state` | event stream (below) | M2 |
-| maintenance, incidents, crash simulations | — | M4–M6 |
+| incidents, crash simulations | — | M5–M6 |
 
 Unknown vehicle, component, sensor, simulation, anomaly or fault IDs return 404.
 
@@ -42,12 +46,13 @@ Every message uses the PRD §12.8 envelope `{event_type, timestamp, vehicle_id, 
 
 | `event_type` | When | `payload` |
 |---|---|---|
-| `snapshot` | on connect, and to resync a client that falls behind | `{simulation, sensor_state, health, anomalies}` |
+| `snapshot` | on connect, and to resync a client that falls behind | `{simulation, sensor_state, health, anomalies, maintenance}` |
 | `simulation_status` | start / pause / reset / speed / seed changes, and when sensors first report | `{simulation, statuses}` |
 | `sensor_update` | every ~100 ms of wall time while running | `{simulation_id, sim_time, samples: [{t, values: {sensor_id: value}}]}` (valid samples only) |
 | `anomaly_update` | an anomaly opens, escalates, is promoted, resolves or is dismissed | `{anomaly}` |
 | `health_update` | any component's health, confidence or anomaly list changes | `{health}` |
 | `sensor_status` | any sensor's status changes | `{statuses}` |
+| `maintenance_update` | a recommendation opens, closes or materially changes, or a component risk changes | `MaintenanceSummary` |
 
 At speed N, each `sensor_update` batches about N ticks, so clients receive every sample. Readings are
 timestamped as `sim_epoch + t`. `sim_epoch` is the wall time when the run first started after a reset.
@@ -75,3 +80,13 @@ The WebSocket is not authenticated yet (PRD §16, planned).
 | `wheel_speed_consistency` | wheel deviates from vehicle speed by more than max(3 km/h, 15 %) for ≥ 2 s at > 10 km/h | that wheel | medium |
 
 Invalid samples never reach history, charts or range rules.
+
+## Predictive maintenance (Milestone 4, `theil_sen_linear_v1`)
+
+- Indicators and parameters are in `vehicle_config_v1.json → predictive`.
+- A forecast requires: ≥ 45 samples, t ≥ 4, R² ≥ 0.6, a slope toward the limit in each third of the 60 s window, and an
+  estimated plateau beyond the limit. Otherwise the state is `stable` or `levelling_off` and the risk is `low`.
+- Risk: ETA ≤ 60 s `high`, ≤ 300 s `medium`, otherwise `low`. Past the limit `exceeded`. No indicator or no data
+  `none`.
+- Recommendations close 30 s after their indicator's risk falls back to low.
+- All times are simulated seconds. Forecasts are illustrative, not validated predictions.

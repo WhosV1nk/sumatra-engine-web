@@ -25,6 +25,10 @@ from .schemas import (
     FaultInfo,
     FaultRequest,
     HealthAssessment,
+    HealthHistory,
+    IndicatorForecast,
+    IndicatorTrend,
+    MaintenanceSummary,
     Scenario,
     Sensor,
     SensorHistory,
@@ -39,7 +43,7 @@ from .schemas import (
 from .sim.engine import FAULTS, SIM_VERSION
 from .sim.live import LiveSimulation
 
-API_VERSION = "1.2.0-m3"
+API_VERSION = "1.3.0-m4"
 
 
 @lru_cache
@@ -162,6 +166,42 @@ def get_component(component_id: str, reg: Reg):
 async def get_component_health(component_id: str, reg: Reg, live: Live):
     _component(component_id, reg)
     return next(c for c in live.health.components if c.component_id == component_id)
+
+
+@api.get("/components/{component_id}/health/history", response_model=HealthHistory)
+async def get_component_health_history(
+    component_id: str,
+    reg: Reg,
+    live: Live,
+    window_s: Annotated[float, Query(gt=0, le=600)] = 600,
+):
+    _component(component_id, reg)
+    return live.health_history_for(component_id, window_s)
+
+
+# --- predictive maintenance (PRD §12.5) ---------------------------------------
+
+
+@api.get("/vehicles/{vehicle_id}/maintenance", response_model=MaintenanceSummary)
+async def get_maintenance(vehicle_id: str, reg: Reg, live: Live):
+    _vehicle(vehicle_id, reg)
+    return live.maintenance()
+
+
+@api.get("/components/{component_id}/forecast", response_model=list[IndicatorForecast])
+async def get_component_forecast(component_id: str, reg: Reg, live: Live):
+    _component(component_id, reg)
+    return [f for f in live.predictor.forecasts.values() if f.component_id == component_id]
+
+
+@api.get("/components/{component_id}/trend", response_model=list[IndicatorTrend])
+async def get_component_trend(component_id: str, reg: Reg, live: Live):
+    _component(component_id, reg)
+    return [
+        live.predictor.trend(iid)
+        for iid, ind in live.predictor.indicators.items()
+        if ind.spec["component_id"] == component_id
+    ]
 
 
 # --- anomalies (PRD §12.4) ----------------------------------------------------

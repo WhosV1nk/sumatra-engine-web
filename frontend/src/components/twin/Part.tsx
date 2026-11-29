@@ -4,7 +4,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, type React
 import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
 import { componentByNode, healthFor, useApp } from "@/lib/store";
-import { SENSOR_STATUS_META, SEVERITY_META, STATUS_META, worstSensorStatus } from "@/lib/status";
+import { RISK_META, SENSOR_STATUS_META, SEVERITY_META, STATUS_META, worstSensorStatus } from "@/lib/status";
 
 /**
  * A mapped region of the vehicle. Its `node` is the 3D node name from PRD §10.2;
@@ -64,6 +64,9 @@ export function Part({
     }
     return worst === 2 ? "high" : worst === 1 ? "medium" : worst === 0 ? "low" : "none";
   });
+  const risk = useApp((s) =>
+    component ? (s.maintenance?.component_risks[component.component_id] ?? "none") : "none",
+  );
   const overlay = useApp((s) => s.overlay);
   const xray = useApp((s) => s.xray);
   const selectedId = useApp((s) => s.selectedComponentId);
@@ -85,6 +88,9 @@ export function Part({
     if (selectable && overlay === "health") {
       overlayColor = new THREE.Color(STATUS_META[status ?? "unknown"].hex);
       overlayStrength = OVERLAY_STRENGTH[status ?? "unknown"];
+    } else if (selectable && overlay === "risk") {
+      overlayColor = new THREE.Color(risk === "none" ? "#3a4048" : RISK_META[risk].hex);
+      overlayStrength = risk === "none" ? 0.6 : risk === "low" ? 0.5 : 1;
     } else if (selectable && overlay === "anomaly") {
       overlayColor = new THREE.Color(worstAnomaly === "none" ? "#3a4048" : SEVERITY_META[worstAnomaly].hex);
       overlayStrength = worstAnomaly === "none" ? 0.6 : 1;
@@ -99,7 +105,7 @@ export function Part({
       emissiveColor: isSelected || !overlayColor ? ACCENT : overlayColor,
       ghost,
     };
-  }, [overlay, status, sensorStatus, worstAnomaly, isSelected, isHovered, ghost, selectable]);
+  }, [overlay, status, sensorStatus, worstAnomaly, risk, isSelected, isHovered, ghost, selectable]);
 
   // Ghosted (x-ray) panels must not swallow clicks meant for internal components.
   const group = useRef<THREE.Group>(null);

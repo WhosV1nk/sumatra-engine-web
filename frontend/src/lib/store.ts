@@ -6,6 +6,7 @@ import type {
   Anomaly,
   Component,
   FaultInfo,
+  MaintenanceSummary,
   HealthAssessment,
   Sensor,
   SensorStatus,
@@ -19,7 +20,7 @@ import type {
 // PRD §15.1. Backend data and UI state are kept in separate slices: the frontend
 // never computes health itself, it only displays what the API returned.
 
-export type Overlay = "none" | "health" | "sensor" | "anomaly";
+export type Overlay = "none" | "health" | "sensor" | "anomaly" | "risk";
 export type CameraView = "iso" | "front" | "rear" | "left" | "right" | "top" | "interior";
 export type LiveConnection = "idle" | "connecting" | "open" | "closed";
 type LoadState = "idle" | "loading" | "ready" | "error";
@@ -55,6 +56,8 @@ interface LiveSlice {
   /** Milestone 3: detected anomalies by id (backend-authoritative). */
   anomalies: Record<string, Anomaly>;
   faults: FaultInfo[];
+  /** Milestone 4: risks + recommendations (backend-authoritative). */
+  maintenance: MaintenanceSummary | null;
 }
 
 interface UiSlice {
@@ -118,6 +121,7 @@ export const useApp = create<AppState>((set, get) => ({
   simError: null,
   anomalies: {},
   faults: [],
+  maintenance: null,
 
   selectedComponentId: null,
   hoveredComponentId: null,

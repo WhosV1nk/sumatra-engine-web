@@ -175,6 +175,116 @@ export interface FaultEvent {
   t: number;
 }
 
+// --- Milestone 4: predictive maintenance ----------------------------------
+
+export type RiskLevel = "none" | "low" | "medium" | "high" | "exceeded";
+export type TrendState = "insufficient_data" | "stable" | "levelling_off" | "trending" | "exceeded";
+
+export interface TrendPoint {
+  t: number;
+  v: number;
+}
+
+export interface TrendFit {
+  method: string;
+  slope_per_s: number;
+  intercept: number;
+  r2: number;
+  t_stat: number;
+  n: number;
+  window_start_t: number;
+  window_end_t: number;
+}
+
+export interface ForecastPoint {
+  t: number;
+  v: number;
+  lo: number;
+  hi: number;
+}
+
+export interface IndicatorForecast {
+  indicator_id: string;
+  component_id: string;
+  name: string;
+  unit: string;
+  limit: number;
+  direction: "rising" | "falling";
+  state: TrendState;
+  current: number | null;
+  fit: TrendFit | null;
+  eta_s: number | null;
+  eta_low_s: number | null;
+  eta_high_s: number | null;
+  crossing_t: number | null;
+  risk: RiskLevel;
+  confidence: number;
+  projection: ForecastPoint[];
+  explanation: string;
+  assumptions: string[];
+  source: DataSource;
+}
+
+export interface IndicatorTrend {
+  indicator_id: string;
+  component_id: string;
+  name: string;
+  unit: string;
+  limit: number;
+  direction: "rising" | "falling";
+  sample_period_s: number;
+  samples: TrendPoint[];
+  fit: TrendFit | null;
+}
+
+export interface HealthHistoryPoint {
+  t: number;
+  health_value: number;
+  status: HealthStatus;
+  confidence: number | null;
+}
+
+export interface HealthHistory {
+  component_id: string;
+  samples: HealthHistoryPoint[];
+}
+
+export interface MaintenanceRecommendation {
+  recommendation_id: string;
+  component_id: string;
+  indicator_id: string;
+  reason: string;
+  evidence: {
+    indicator_id: string;
+    current: number | null;
+    limit: number;
+    slope_per_min: number | null;
+    eta_s: number | null;
+    eta_low_s: number | null;
+    eta_high_s: number | null;
+    r2: number | null;
+    anomaly_ids: string[];
+  };
+  risk: RiskLevel;
+  action: string;
+  confidence: number;
+  status: "open" | "closed";
+  generated_t: number;
+  updated_t: number;
+  closed_t: number | null;
+  generated_at: string;
+  assumptions: string[];
+  source: DataSource;
+}
+
+export interface MaintenanceSummary {
+  vehicle_id: string;
+  sim_time: number;
+  disclaimer: string;
+  component_risks: Record<string, RiskLevel>;
+  recommendations: MaintenanceRecommendation[];
+}
+
 /** PRD §12.8 WebSocket envelope. */
 export type LiveEvent =
   | {
@@ -186,6 +296,7 @@ export type LiveEvent =
         sensor_state: SensorState;
         health: VehicleHealth;
         anomalies: Anomaly[];
+        maintenance: MaintenanceSummary;
       };
     }
   | {
@@ -206,6 +317,7 @@ export type LiveEvent =
     }
   | { event_type: "anomaly_update"; timestamp: string; vehicle_id: string; payload: { anomaly: Anomaly } }
   | { event_type: "health_update"; timestamp: string; vehicle_id: string; payload: { health: VehicleHealth } }
+  | { event_type: "maintenance_update"; timestamp: string; vehicle_id: string; payload: MaintenanceSummary }
   | {
       event_type: "sensor_status";
       timestamp: string;

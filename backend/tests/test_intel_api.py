@@ -53,7 +53,7 @@ def test_overheat_flows_to_anomaly_and_health(fresh_sim):
     info = client.post(f"/api/v1/simulations/{SIM}/faults", json={"fault_id": "engine_overheat"}).json()
     assert info["mode"] == "anomaly" and info["active_faults"] == ["engine_overheat"]
     assert info["fault_log"][0] == {"fault_id": "engine_overheat", "action": "inject", "t": 30.0}
-    fresh_sim.advance(1200)  # +120 s at 0.5 °C/s toward 120 °C
+    fresh_sim.advance(4000)  # +400 s at 0.1 °C/s toward 120 °C
 
     anomalies = client.get(f"/api/v1/vehicles/{VID}/anomalies").json()
     eng = [a for a in anomalies if a["component_id"] == "powertrain.engine"]

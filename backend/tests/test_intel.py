@@ -245,7 +245,7 @@ def test_output_fault_leaves_other_signals_identical():
     assert base[:200] == faulty[:200]
     for b, f in zip(base, faulty, strict=True):
         assert b["sensor.vehicle_speed"] == f["sensor.vehicle_speed"]
-    assert faulty[-1]["sensor.engine_temp"] > base[-1]["sensor.engine_temp"] + 15
+    assert faulty[-1]["sensor.engine_temp"] > base[-1]["sensor.engine_temp"] + 3.5  # 40 s x 0.1 °C/s
 
 
 def test_fault_injection_is_reproducible():
@@ -258,7 +258,7 @@ def test_every_fault_is_detected_end_to_end(fault):
     sim = SensorSimulator(SimConfig(seed=11))
     det = detector()
     injected = False
-    for i in range(1200):  # 120 s; inject after 20 s, once above 40 km/h
+    for i in range(4200):  # 7 min; inject after 20 s, once above 40 km/h
         values = sim.step()
         if not injected and i >= 200 and values["sensor.vehicle_speed"] > 40:
             sim.inject(fault)

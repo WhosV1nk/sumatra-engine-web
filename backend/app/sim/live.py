@@ -1,9 +1,9 @@
 """Live simulation: owns a SensorSimulator, runs the intelligence pipeline, streams updates.
 
 Per tick (PRD §7 / §17 evidence chain):
-    simulator -> signal validation -> history -> anomaly detection
+    simulator -> signal validation -> history -> anomaly detection -> trend sampling
 after each batch:
-    health assessment -> WebSocket events
+    health assessment -> health history -> forecasts/recommendations -> WebSocket events
 
 All mutation happens on the asyncio event-loop thread (control endpoints are
 `async def`), so no locking is needed.
@@ -21,12 +21,16 @@ from typing import Any
 
 from ..intel.anomaly import AnomalyDetector
 from ..intel.health import assess
+from ..intel.predict import Predictor
 from ..intel.validation import Quality, validate_sample
 from ..registry import Registry
 from ..schemas import (
     Anomaly,
     DataSource,
     FaultEvent,
+    HealthHistory,
+    HealthHistoryPoint,
+    MaintenanceSummary,
     SensorHistory,
     SensorReading,
     SensorSample,
@@ -64,12 +68,19 @@ class LiveSimulation:
         self.quality: dict[str, Quality] = {}
         self.detector = AnomalyDetector(registry.sensors, registry.validation, registry.rules)
         self.fault_log: list[FaultEvent] = []
+        self.predictor = Predictor(registry.predictive, registry.rules)
+        hist_len = int(registry.predictive["history_s"] / registry.predictive["sample_period_s"])
+        self.health_history: dict[str, deque[HealthHistoryPoint]] = {
+            cid: deque(maxlen=hist_len) for cid in registry.components
+        }
+        self._last_history_t = -1.0
         self.health: VehicleHealth = self._assess()
         self.subscribers: set[asyncio.Queue] = set()
         self._acc = 0.0
         self._task: asyncio.Task | None = None
         self._health_sig = self._signature(self.health)
         self._status_sig = self.statuses()
+        self._risk_sig = self.predictor.component_risks(registry.components)
 
     # --- info ----------------------------------------------------------------
 
@@ -183,8 +194,12 @@ class LiveSimulation:
         self.quality.clear()
         self.fault_log.clear()
         self.detector.reset()
+        self.predictor.reset()
+        self._last_history_t = -1.0
         for buf in self.history.values():
             buf.clear()
+        for hb in self.health_history.values():
+            hb.clear()
         self._after_batch([], force=True)
         self._publish_status()
 
@@ -228,6 +243,7 @@ class LiveSimulation:
         """Run `ticks` steps through the full pipeline; return streamed samples."""
         samples: list[dict[str, Any]] = []
         changed: list[Anomaly] = []
+        recs_changed = False
         faults_before = set(self.sim.faults)
         sensor_ids = self.registry.sensors.keys()
         for _ in range(ticks):
@@ -243,6 +259,11 @@ class LiveSimulation:
                     self.latest[sid] = (t, v)
                     valid[sid] = v
             changed.extend(self.detector.update(t, values, quality))
+            if self.predictor.observe(t, values, quality):
+                # once per simulated second, independent of batch size
+                self.health = self._assess()
+                self._record_health_history()
+                recs_changed |= self.predictor.update(self.detector.open, datetime.now(UTC))
             samples.append({"t": t, "values": valid})
         if ticks:
             if set(self.sim.faults) != faults_before:  # one-shot fault expired
@@ -255,7 +276,7 @@ class LiveSimulation:
                 "sensor_update",
                 {"simulation_id": self.simulation_id, "sim_time": self.sim.t, "samples": samples},
             )
-            self._after_batch(changed)
+            self._after_batch(changed, recs_changed=recs_changed)
         return samples
 
     def _assess(self) -> VehicleHealth:
@@ -273,7 +294,7 @@ class LiveSimulation:
             (c.component_id, c.health_value, c.confidence, tuple(c.anomaly_ids)) for c in h.components
         )
 
-    def _after_batch(self, changed: list[Anomaly], force: bool = False) -> None:
+    def _after_batch(self, changed: list[Anomaly], force: bool = False, recs_changed: bool = False) -> None:
         latest_by_id = {a.anomaly_id: a for a in changed}
         for a in latest_by_id.values():
             self._publish("anomaly_update", {"anomaly": a.model_dump(mode="json")})
@@ -282,10 +303,44 @@ class LiveSimulation:
         if force or sig != self._health_sig:
             self._health_sig = sig
             self._publish("health_update", {"health": self.health.model_dump(mode="json")})
+        if force:  # e.g. reset: refresh forecasts; history starts with the first sample
+            self.predictor.update(self.detector.open, datetime.now(UTC))
+        risks = self.predictor.component_risks(self.registry.components)
+        if force or recs_changed or risks != self._risk_sig:
+            self._risk_sig = risks
+            self._publish("maintenance_update", self.maintenance().model_dump(mode="json"))
         statuses = self.statuses()
         if force or statuses != self._status_sig:
             self._status_sig = statuses
             self._publish("sensor_status", {"statuses": {k: v.value for k, v in statuses.items()}})
+
+    def _record_health_history(self) -> None:
+        t = self.predictor.now
+        if t <= self._last_history_t:
+            return
+        self._last_history_t = t
+        for c in self.health.components:
+            self.health_history[c.component_id].append(
+                HealthHistoryPoint(t=t, health_value=c.health_value, status=c.status, confidence=c.confidence)
+            )
+
+    def health_history_for(self, component_id: str, window_s: float) -> HealthHistory:
+        cutoff = self.sim.t - window_s
+        return HealthHistory(
+            component_id=component_id,
+            samples=[p for p in self.health_history[component_id] if p.t >= cutoff],
+        )
+
+    def maintenance(self) -> MaintenanceSummary:
+        from ..intel.predict import DISCLAIMER
+
+        return MaintenanceSummary(
+            vehicle_id=self.vehicle_id,
+            sim_time=self.sim.t,
+            disclaimer=DISCLAIMER,
+            component_risks=self.predictor.component_risks(self.registry.components),
+            recommendations=self.predictor.recommendations_sorted(),
+        )
 
     async def run_forever(self) -> None:
         while True:
@@ -334,6 +389,7 @@ class LiveSimulation:
                 "sensor_state": self.sensor_state().model_dump(mode="json"),
                 "health": self.health.model_dump(mode="json"),
                 "anomalies": [a.model_dump(mode="json") for a in self.anomalies()],
+                "maintenance": self.maintenance().model_dump(mode="json"),
             },
         )
 

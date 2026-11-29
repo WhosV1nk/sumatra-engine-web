@@ -79,6 +79,7 @@ class Registry:
             k: v for k, v in raw.get("validation", {}).items() if not k.startswith("_")
         }
         self.rules: dict = raw["anomaly_rules"]
+        self.predictive: dict = raw["predictive"]
         self._validate()
 
     def _validate(self) -> None:
@@ -92,6 +93,9 @@ class Registry:
         unknown = set(self.validation) - self.sensors.keys()
         if unknown:
             raise ValueError(f"validation rules for unknown sensors {unknown}")
+        for ind in self.predictive["indicators"]:
+            if ind["component_id"] not in self.components or ind["sensor_id"] not in self.sensors:
+                raise ValueError(f"indicator {ind['indicator_id']} references unknown ids")
         unknown = set(self.baseline) - self.components.keys()
         if unknown:
             raise ValueError(f"baseline health for unknown components {unknown}")

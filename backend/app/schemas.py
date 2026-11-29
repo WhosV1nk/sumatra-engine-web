@@ -250,3 +250,138 @@ class FaultRequest(BaseModel):
 
 
 SimulationInfo.model_rebuild()
+
+
+# --- Milestone 4: predictive maintenance ------------------------------------
+
+
+class RiskLevel(StrEnum):
+    none = "none"  # no indicator or not enough data
+    low = "low"  # no significant trend toward the limit, or crossing beyond the horizon
+    medium = "medium"
+    high = "high"
+    exceeded = "exceeded"  # indicator already beyond its limit
+
+
+class TrendState(StrEnum):
+    insufficient_data = "insufficient_data"
+    stable = "stable"
+    levelling_off = "levelling_off"
+    trending = "trending"
+    exceeded = "exceeded"
+
+
+class TrendPoint(BaseModel):
+    t: float
+    v: float
+
+
+class TrendFit(BaseModel):
+    method: str
+    slope_per_s: float
+    intercept: float
+    r2: float
+    t_stat: float
+    n: int
+    window_start_t: float
+    window_end_t: float
+
+
+class ForecastPoint(BaseModel):
+    t: float
+    v: float
+    lo: float
+    hi: float
+
+
+class IndicatorForecast(BaseModel):
+    """Trend-based projection of one degradation indicator (PRD §5.6). Times are sim seconds."""
+
+    indicator_id: str
+    component_id: str
+    name: str
+    unit: str
+    limit: float
+    direction: str  # rising | falling
+    state: TrendState
+    current: float | None
+    fit: TrendFit | None
+    eta_s: float | None  # time until the fitted trend reaches the limit
+    eta_low_s: float | None  # earliest plausible (steeper slope)
+    eta_high_s: float | None  # latest plausible; None = beyond horizon / not converging
+    crossing_t: float | None
+    risk: RiskLevel
+    confidence: float = Field(ge=0, le=1)
+    projection: list[ForecastPoint]
+    explanation: str
+    assumptions: list[str]
+    source: DataSource = DataSource.simulation
+
+
+class IndicatorTrend(BaseModel):
+    indicator_id: str
+    component_id: str
+    name: str
+    unit: str
+    limit: float
+    direction: str
+    sample_period_s: float
+    samples: list[TrendPoint]
+    fit: TrendFit | None
+
+
+class HealthHistoryPoint(BaseModel):
+    t: float
+    health_value: float
+    status: HealthStatus
+    confidence: float | None
+
+
+class HealthHistory(BaseModel):
+    component_id: str
+    samples: list[HealthHistoryPoint]
+
+
+class RecommendationStatus(StrEnum):
+    open = "open"
+    closed = "closed"
+
+
+class MaintenanceEvidence(BaseModel):
+    indicator_id: str
+    current: float | None
+    limit: float
+    slope_per_min: float | None
+    eta_s: float | None
+    eta_low_s: float | None
+    eta_high_s: float | None
+    r2: float | None
+    anomaly_ids: list[str]
+
+
+class MaintenanceRecommendation(BaseModel):
+    """PRD §5.6 recommendation format."""
+
+    recommendation_id: str
+    component_id: str
+    indicator_id: str
+    reason: str
+    evidence: MaintenanceEvidence
+    risk: RiskLevel
+    action: str
+    confidence: float = Field(ge=0, le=1)
+    status: RecommendationStatus
+    generated_t: float
+    updated_t: float
+    closed_t: float | None = None
+    generated_at: datetime
+    assumptions: list[str]
+    source: DataSource = DataSource.simulation
+
+
+class MaintenanceSummary(BaseModel):
+    vehicle_id: str
+    sim_time: float
+    disclaimer: str
+    component_risks: dict[str, RiskLevel]
+    recommendations: list[MaintenanceRecommendation]

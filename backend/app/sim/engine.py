@@ -53,11 +53,11 @@ class FaultSpec:
 FAULTS: dict[str, FaultSpec] = {
     f.fault_id: f
     for f in [
-        FaultSpec("engine_overheat", "Engine overheating", "Cooling failure: engine temperature climbs about 0.5 °C/s toward 120 °C.",
+        FaultSpec("engine_overheat", "Engine overheating", "Cooling failure: engine temperature climbs 0.1 °C/s (6 °C/min) toward 120 °C.",
                   "powertrain.engine", ("sensor.engine_temp",)),
-        FaultSpec("battery_undervoltage", "Charging fault", "Battery voltage sags about 0.08 V/s, to at most -2.4 V.",
+        FaultSpec("battery_undervoltage", "Charging fault", "Battery voltage sags 0.01 V/s (0.6 V/min), to at most -2.4 V.",
                   "electrical.battery", ("sensor.battery_voltage",)),
-        FaultSpec("suspension_wear", "Suspension wear", "Vibration amplitude grows to 3.5x over about 30 s.",
+        FaultSpec("suspension_wear", "Suspension wear", "Vibration amplitude grows 1 %/s, up to 3.5x after about 4 min.",
                   "suspension.system", ("sensor.suspension_vibration",)),
         FaultSpec("wheel_speed_fl_fault", "Wheel-speed sensor fault (FL)", "FL wheel-speed reads about 40 % low.",
                   "wheel.front_left", ("sensor.wheel_speed.fl",)),
@@ -71,6 +71,11 @@ FAULTS: dict[str, FaultSpec] = {
 }
 EMERGENCY_S = 3.0
 OVERHEAT_C = 120.0  # cooling-failure plateau
+# Degradation faults develop over minutes so trends are forecastable before
+# a threshold is crossed (Milestone 4).
+OVERHEAT_RATE = 0.1  # °C/s
+UNDERVOLT_RATE = 0.01  # V/s
+WEAR_RATE = 0.01  # vibration multiplier per s
 
 
 @dataclass(frozen=True)
@@ -262,11 +267,11 @@ class SensorSimulator:
     def _apply_output_faults(self, values: dict[str, SensorValue]) -> None:
         if (d := self._since("engine_overheat")) is not None:
             base = values["sensor.engine_temp"]
-            values["sensor.engine_temp"] = base + min(0.5 * d, max(0.0, OVERHEAT_C - base))
+            values["sensor.engine_temp"] = base + min(OVERHEAT_RATE * d, max(0.0, OVERHEAT_C - base))
         if (d := self._since("battery_undervoltage")) is not None:
-            values["sensor.battery_voltage"] -= min(2.4, 0.08 * d)
+            values["sensor.battery_voltage"] -= min(2.4, UNDERVOLT_RATE * d)
         if (d := self._since("suspension_wear")) is not None:
-            values["sensor.suspension_vibration"] *= 1.0 + min(2.5, 0.085 * d)
+            values["sensor.suspension_vibration"] *= 1.0 + min(2.5, WEAR_RATE * d)
         if self._since("wheel_speed_fl_fault") is not None:
             values["sensor.wheel_speed.fl"] *= 0.6
         if self._since("gps_dropout") is not None:

@@ -3,6 +3,10 @@ import type {
   AnomalyStatus,
   Component,
   FaultInfo,
+  HealthHistory,
+  IndicatorForecast,
+  IndicatorTrend,
+  MaintenanceSummary,
   Sensor,
   SensorHistory,
   SimulationInfo,
@@ -71,6 +75,13 @@ export const api = {
     send<SimulationInfo>("DELETE", `/simulations/${simId}/faults/${encodeURIComponent(faultId)}`),
   anomalies: (vehicleId: string, status?: AnomalyStatus) =>
     get<Anomaly[]>(`/vehicles/${vehicleId}/anomalies${status ? `?status=${status}` : ""}`),
+  maintenance: (vehicleId: string) => get<MaintenanceSummary>(`/vehicles/${vehicleId}/maintenance`),
+  forecast: (componentId: string) =>
+    get<IndicatorForecast[]>(`/components/${encodeURIComponent(componentId)}/forecast`),
+  trend: (componentId: string) =>
+    get<IndicatorTrend[]>(`/components/${encodeURIComponent(componentId)}/trend`),
+  healthHistory: (componentId: string, windowS = 600) =>
+    get<HealthHistory>(`/components/${encodeURIComponent(componentId)}/health/history?window_s=${windowS}`),
   dismissAnomaly: (id: string) =>
     send<Anomaly>("PATCH", `/anomalies/${encodeURIComponent(id)}`, { status: "dismissed" }),
 };

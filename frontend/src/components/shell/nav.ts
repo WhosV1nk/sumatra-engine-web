@@ -18,7 +18,6 @@ export const NAV: NavItem[] = [
   {
     href: "/maintenance",
     label: "Predictive Maintenance",
-    milestone: "M4",
     icon: "M3 16l5-5 3 3 6-7M13 7h4v4",
   },
   {

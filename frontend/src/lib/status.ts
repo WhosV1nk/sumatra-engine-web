@@ -1,4 +1,4 @@
-import type { AnomalyStatus, HealthStatus, SensorStatus, Severity } from "./types";
+import type { AnomalyStatus, HealthStatus, RiskLevel, SensorStatus, Severity } from "./types";
 
 // PRD §5.2 health colour logic. Always paired with a label in the UI.
 export const STATUS_META: Record<HealthStatus, { label: string; hex: string; glyph: string }> = {
@@ -42,3 +42,17 @@ export const ANOMALY_STATUS_LABEL: Record<AnomalyStatus, string> = {
   resolved: "Resolved",
   dismissed: "Dismissed",
 };
+
+export const RISK_META: Record<RiskLevel, { label: string; hex: string; glyph: string }> = {
+  none: { label: "No forecast", hex: "#5d6570", glyph: "·" },
+  low: { label: "Low", hex: "#3fb950", glyph: "●" },
+  medium: { label: "Medium", hex: "#d6b33a", glyph: "▲" },
+  high: { label: "High", hex: "#e0823d", glyph: "◆" },
+  exceeded: { label: "Limit exceeded", hex: "#e5534b", glyph: "■" },
+};
+
+export function formatEta(s: number | null): string {
+  if (s === null) return "—";
+  if (s < 90) return `${Math.round(s)} s`;
+  return `${(s / 60).toFixed(1)} min`;
+}

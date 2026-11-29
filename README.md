@@ -2,8 +2,9 @@
 
 Internal engineering web platform. **V1 is simulation-only. No real vehicle data.**
 
-Status: **Milestone 3 (Intelligence Engine V0.1) complete.** Milestone notes:
-[sprint-1](docs/sprint-1.md) · [milestone-2](docs/milestone-2.md) · [milestone-3](docs/milestone-3.md).
+Status: **Milestone 4 (Predictive Maintenance) complete.** Milestone notes:
+[sprint-1](docs/sprint-1.md) · [milestone-2](docs/milestone-2.md) · [milestone-3](docs/milestone-3.md) ·
+[milestone-4](docs/milestone-4.md).
 
 ## Layout
 
@@ -14,7 +15,7 @@ backend/    Python 3.12+ · FastAPI · Pydantic — API + (later) simulation/int
   app/registry.py                vehicle config loader + Sprint 1 baseline health
   app/sim/engine.py              deterministic sensor simulator (pure, no I/O)
   app/sim/live.py                live simulation runner: pipeline, controls, WebSocket fan-out
-  app/intel/                     validation, rule-based anomaly detection, health assessment
+  app/intel/                     validation, anomaly rules, health assessment, trend forecasts
   app/data/vehicle_config_v1.json components, sensors, 3D node mapping, weights, seed health
   tests/                         pytest
 frontend/   Next.js 16 · React 19 · TypeScript strict · Tailwind 4 · React Three Fiber · Zustand
@@ -22,6 +23,7 @@ frontend/   Next.js 16 · React 19 · TypeScript strict · Tailwind 4 · React T
   src/components/twin/           3D viewer, procedural vehicle, Part/overlay system, component panel
   src/components/sensors/        simulation controls, sensor charts, focus chart
   src/components/health/         anomaly detail/evidence, fault injection panel
+  src/components/maintenance/    forecast charts, recommendation cards
   src/components/shell/          sidebar, top bar, data bootstrap
   src/lib/                       types (mirror of schemas.py), API client, store, status colours
 docs/       sprint notes, component mapping, API contract

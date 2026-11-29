@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
+import { RiskBadge } from "@/components/maintenance/Badges";
+import type { HealthHistory } from "@/lib/types";
 import { anomaliesFor, healthFor, isOpen, useApp } from "@/lib/store";
 import { AnomalyStatusBadge, SeverityBadge, humanType } from "@/components/health/Badges";
 import { formatSimTime } from "@/lib/format";
@@ -38,6 +41,9 @@ export function ComponentPanel() {
     [anomalyMap, selectedId],
   );
   const selectAnomaly = useApp((s) => s.selectAnomaly);
+  const maintenance = useApp((s) => s.maintenance);
+  const simStatus = useApp((s) => s.sim?.status);
+  const history = useHealthHistory(selectedId, simStatus === "running");
 
   if (!comp) {
     return (
@@ -202,20 +208,54 @@ export function ComponentPanel() {
       </Section>
 
       <Section title="History">
-        <EmptyState title="No historical data yet" hint="Health history: Milestone 4" />
+        {history && history.samples.length > 1 ? (
+          <HistorySpark history={history} />
+        ) : (
+          <EmptyState title="No historical data yet" hint="Health is recorded every simulated second." />
+        )}
       </Section>
 
       <Section title="Maintenance">
-        {assessment?.recommendation ? (
-          <p className="rounded bg-surface-elevated/60 px-2 py-1.5 text-[12px]">
-            {assessment.recommendation}
-            <span className="mt-1 block text-[11px] text-fg-3">
-              From open anomalies. Forecasts arrive in Milestone 4.
-            </span>
-          </p>
-        ) : (
-          <EmptyState title="No maintenance recommendations" hint="Predictive maintenance: Milestone 4" />
-        )}
+        <div className="mb-2 flex items-center gap-2 text-[12px]">
+          <span className="text-fg-3">Forecast risk</span>
+          <RiskBadge risk={maintenance?.component_risks[comp.component_id] ?? "none"} />
+          <button
+            onClick={() => router.push("/maintenance")}
+            className="ml-auto text-[11px] text-accent hover:underline"
+          >
+            Forecasts →
+          </button>
+        </div>
+        {(() => {
+          const recs = (maintenance?.recommendations ?? []).filter(
+            (r) => r.component_id === comp.component_id && r.status === "open",
+          );
+          if (!recs.length && !assessment?.recommendation)
+            return <EmptyState title="No maintenance recommendations" />;
+          return (
+            <ul className="space-y-1">
+              {recs.map((r) => (
+                <li
+                  key={r.recommendation_id}
+                  className="rounded bg-surface-elevated/60 px-2 py-1.5 text-[12px]"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="num text-[10px] text-fg-3">{r.recommendation_id}</span>
+                    <RiskBadge risk={r.risk} />
+                  </div>
+                  <p className="mt-1">{r.action}</p>
+                  <p className="mt-0.5 text-[11px] text-fg-3">{r.reason}</p>
+                </li>
+              ))}
+              {assessment?.recommendation && (
+                <li className="rounded bg-surface-elevated/60 px-2 py-1.5 text-[12px]">
+                  {assessment.recommendation}
+                  <span className="mt-0.5 block text-[11px] text-fg-3">From open anomalies.</span>
+                </li>
+              )}
+            </ul>
+          );
+        })()}
       </Section>
 
       <Section title="Mapping">
@@ -229,6 +269,52 @@ export function ComponentPanel() {
           </Field>
         </dl>
       </Section>
+    </div>
+  );
+}
+
+function useHealthHistory(componentId: string | null, running: boolean) {
+  const [history, setHistory] = useState<HealthHistory | null>(null);
+  useEffect(() => {
+    if (!componentId) return;
+    let alive = true;
+    const load = () =>
+      api
+        .healthHistory(componentId, 300)
+        .then((h) => alive && setHistory(h))
+        .catch(() => undefined);
+    void load();
+    const id = running ? setInterval(load, 3000) : null;
+    return () => {
+      alive = false;
+      if (id) clearInterval(id);
+    };
+  }, [componentId, running]);
+  return history?.component_id === componentId ? history : null;
+}
+
+/** Last 5 simulated minutes of component health, as a step sparkline. */
+function HistorySpark({ history }: { history: HealthHistory }) {
+  const pts = history.samples;
+  const t0 = pts[0].t;
+  const span = Math.max(1, pts[pts.length - 1].t - t0);
+  const d = pts
+    .map((p, i) => {
+      const x = ((p.t - t0) / span) * 280;
+      const y = 44 - (p.health_value / 100) * 40;
+      return `${i ? "H" + x.toFixed(1) + "V" : "M" + x.toFixed(1) + ","}${y.toFixed(1)}`;
+    })
+    .join("");
+  const min = Math.min(...pts.map((p) => p.health_value));
+  return (
+    <div>
+      <svg viewBox="0 0 280 48" className="h-12 w-full" aria-label="Health history">
+        <line x1="0" x2="280" y1={44 - 0.9 * 40} y2={44 - 0.9 * 40} stroke="#252a33" strokeDasharray="2 3" />
+        <path d={d} fill="none" stroke="#7aa2c8" strokeWidth="1.3" />
+      </svg>
+      <p className="num mt-1 text-[11px] text-fg-3">
+        last {Math.round(span)} s · min {min} · now {pts[pts.length - 1].health_value}
+      </p>
     </div>
   );
 }
