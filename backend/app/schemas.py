@@ -3,6 +3,7 @@ JSON shapes; the frontend mirrors them in `frontend/src/lib/types.ts`."""
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -87,6 +88,7 @@ class VehicleState(BaseModel):
     timestamp: datetime
     status: HealthStatus
     mode: str  # normal | anomaly | collision | post_event | replay
+    simulation_id: str
     simulation_active: bool
     source: DataSource
     sensors_total: int
@@ -98,3 +100,76 @@ class SystemHealth(BaseModel):
     api_version: str
     simulation_version: str
     timestamp: datetime
+
+
+# --- Milestone 2: sensor simulation -----------------------------------------
+
+SensorValue = float | bool | str | dict[str, Any]
+
+
+class SimStatus(StrEnum):
+    idle = "idle"
+    running = "running"
+    paused = "paused"
+
+
+class SensorReading(BaseModel):
+    """PRD §11.4, plus `t` (simulation seconds since reset) for charting."""
+
+    sensor_id: str
+    timestamp: datetime
+    t: float
+    value: SensorValue
+    unit: str
+    quality: str = "valid"
+    source: DataSource
+
+
+class SensorSample(BaseModel):
+    t: float
+    value: SensorValue
+
+
+class SensorHistory(BaseModel):
+    sensor_id: str
+    unit: str
+    simulation_id: str
+    sim_epoch: datetime | None  # wall time of t=0; timestamp = sim_epoch + t
+    downsampled: bool
+    samples: list[SensorSample]
+
+
+class SensorState(BaseModel):
+    vehicle_id: str
+    simulation_id: str
+    sim_time: float
+    statuses: dict[str, SensorStatus]
+    readings: list[SensorReading]
+
+
+class Scenario(BaseModel):
+    scenario_id: str
+    mode: str
+    description: str
+
+
+class SimulationInfo(BaseModel):
+    """Reproducibility record (PRD §13.4)."""
+
+    simulation_id: str
+    vehicle_id: str
+    scenario_id: str
+    mode: str
+    status: SimStatus
+    speed: float
+    seed: int
+    dt: float
+    sim_time: float
+    sim_epoch: datetime | None
+    simulation_version: str
+    source: DataSource
+
+
+class SimulationUpdate(BaseModel):
+    speed: float | None = Field(default=None, ge=0.1, le=20)
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)

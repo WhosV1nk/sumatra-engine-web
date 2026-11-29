@@ -2,14 +2,33 @@
 
 import { create } from "zustand";
 import { api } from "./api";
-import type { Component, HealthAssessment, Sensor, Vehicle, VehicleHealth, VehicleState } from "./types";
+import type {
+  Component,
+  HealthAssessment,
+  Sensor,
+  SensorStatus,
+  SensorValue,
+  SimulationInfo,
+  Vehicle,
+  VehicleHealth,
+  VehicleState,
+} from "./types";
 
 // PRD §15.1. Backend data and UI state are kept in separate slices: the frontend
 // never computes health itself, it only displays what the API returned.
 
-export type Overlay = "none" | "health";
+export type Overlay = "none" | "health" | "sensor";
 export type CameraView = "iso" | "front" | "rear" | "left" | "right" | "top" | "interior";
+export type LiveConnection = "idle" | "connecting" | "open" | "closed";
 type LoadState = "idle" | "loading" | "ready" | "error";
+
+/** Client-side chart window. The backend keeps 600 s; we buffer this much for display. */
+export const SERIES_WINDOW_S = 120;
+
+export interface Point {
+  t: number;
+  v: number;
+}
 
 interface BackendSlice {
   load: LoadState;
@@ -22,9 +41,21 @@ interface BackendSlice {
   lastSync: number | null;
 }
 
+/** Streamed from the backend simulation (Milestone 2). Display buffer only. */
+interface LiveSlice {
+  live: LiveConnection;
+  sim: SimulationInfo | null;
+  simTime: number;
+  sensorStatus: Record<string, SensorStatus>;
+  latest: Record<string, { t: number; value: SensorValue }>;
+  series: Record<string, Point[]>;
+  simError: string | null;
+}
+
 interface UiSlice {
   selectedComponentId: string | null;
   hoveredComponentId: string | null;
+  selectedSensorId: string | null;
   overlay: Overlay;
   xray: boolean;
   cameraView: CameraView;
@@ -35,12 +66,15 @@ interface Actions {
   bootstrap: () => Promise<void>;
   selectComponent: (id: string | null) => void;
   hoverComponent: (id: string | null) => void;
+  selectSensor: (id: string | null) => void;
   setOverlay: (o: Overlay) => void;
   setXray: (on: boolean) => void;
   setCameraView: (v: CameraView) => void;
+  simControl: (action: "start" | "pause" | "reset") => Promise<void>;
+  simUpdate: (body: { speed?: number; seed?: number }) => Promise<void>;
 }
 
-export type AppState = BackendSlice & UiSlice & Actions;
+export type AppState = BackendSlice & LiveSlice & UiSlice & Actions;
 
 // Components that sit inside the body shell; selecting one turns on x-ray.
 export const INTERNAL_CATEGORIES = new Set([
@@ -62,8 +96,17 @@ export const useApp = create<AppState>((set, get) => ({
   health: null,
   lastSync: null,
 
+  live: "idle",
+  sim: null,
+  simTime: 0,
+  sensorStatus: {},
+  latest: {},
+  series: {},
+  simError: null,
+
   selectedComponentId: null,
   hoveredComponentId: null,
+  selectedSensorId: null,
   overlay: "health",
   xray: false,
   cameraView: "iso",
@@ -82,7 +125,16 @@ export const useApp = create<AppState>((set, get) => ({
         api.sensors(id),
         api.vehicleHealth(id),
       ]);
-      set({ load: "ready", vehicle, vehicleState, components, sensors, health, lastSync: Date.now() });
+      set({
+        load: "ready",
+        vehicle,
+        vehicleState,
+        components,
+        sensors,
+        health,
+        lastSync: Date.now(),
+        selectedSensorId: get().selectedSensorId ?? sensors[0]?.sensor_id ?? null,
+      });
     } catch (e) {
       set({ load: "error", error: e instanceof Error ? e.message : String(e) });
     }
@@ -96,9 +148,32 @@ export const useApp = create<AppState>((set, get) => ({
     });
   },
   hoverComponent: (id) => set({ hoveredComponentId: id }),
+  selectSensor: (id) => set({ selectedSensorId: id }),
   setOverlay: (overlay) => set({ overlay }),
   setXray: (xray) => set({ xray }),
   setCameraView: (cameraView) => set((s) => ({ cameraView, cameraNonce: s.cameraNonce + 1 })),
+
+  // Controls only send commands; the resulting state arrives over the WebSocket.
+  simControl: async (action) => {
+    const id = get().vehicleState?.simulation_id;
+    if (!id) return;
+    try {
+      const sim = await api.simControl(id, action);
+      set({ sim, simError: null });
+    } catch (e) {
+      set({ simError: e instanceof Error ? e.message : String(e) });
+    }
+  },
+  simUpdate: async (body) => {
+    const id = get().vehicleState?.simulation_id;
+    if (!id) return;
+    try {
+      const sim = await api.simUpdate(id, body);
+      set({ sim, simError: null });
+    } catch (e) {
+      set({ simError: e instanceof Error ? e.message : String(e) });
+    }
+  },
 }));
 
 // --- selectors -------------------------------------------------------------

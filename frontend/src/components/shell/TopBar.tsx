@@ -6,9 +6,13 @@ import { useApp } from "@/lib/store";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SimBadge } from "@/components/ui/SimBadge";
 import { NAV } from "./nav";
+import { formatSimTime } from "@/lib/format";
 
 export function TopBar() {
   const { load, vehicle, vehicleState, error, bootstrap } = useApp();
+  const sim = useApp((s) => s.sim);
+  const simTime = useApp((s) => s.simTime);
+  const live = useApp((s) => s.live);
   const pathname = usePathname();
 
   return (
@@ -46,7 +50,23 @@ export function TopBar() {
 
       <div className="hidden items-center gap-2 sm:flex">
         <span className="text-fg-3">Simulation</span>
-        <span className="text-fg-2">{vehicleState?.simulation_active ? "Running" : "Idle"}</span>
+        <Link href="/sensors" className="flex items-center gap-1.5 text-fg-2 hover:text-fg">
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              sim?.status === "running"
+                ? "animate-pulse bg-sim"
+                : sim?.status === "paused"
+                  ? "bg-attention"
+                  : "bg-unknown"
+            }`}
+          />
+          <span className="capitalize">{sim?.status ?? "—"}</span>
+          {sim && sim.status !== "idle" && (
+            <span className="num text-fg-3">
+              {formatSimTime(simTime)} · {sim.speed}×
+            </span>
+          )}
+        </Link>
       </div>
 
       <div className="ml-auto flex items-center gap-3">
@@ -60,8 +80,16 @@ export function TopBar() {
           </button>
         ) : (
           <span className="flex items-center gap-2 text-fg-3">
-            <span className={`h-1.5 w-1.5 rounded-full ${load === "ready" ? "bg-normal" : "bg-unknown"}`} />
-            {load === "ready" ? "API connected" : "Connecting"}
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                load === "ready" && live === "open"
+                  ? "bg-normal"
+                  : load === "ready"
+                    ? "bg-attention"
+                    : "bg-unknown"
+              }`}
+            />
+            {load !== "ready" ? "Connecting" : live === "open" ? "Live" : "API connected · stream offline"}
           </span>
         )}
         {vehicle?.data_source === "simulation" && <SimBadge />}

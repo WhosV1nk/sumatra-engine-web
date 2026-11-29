@@ -4,7 +4,9 @@ import { healthFor, useApp } from "@/lib/store";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SimBadge } from "@/components/ui/SimBadge";
 import { EmptyState, Field } from "@/components/ui/Card";
-import { STATUS_META } from "@/lib/status";
+import { SENSOR_STATUS_META, STATUS_META } from "@/lib/status";
+import { formatValue } from "@/lib/format";
+import { useRouter } from "next/navigation";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -22,6 +24,10 @@ export function ComponentPanel() {
   const assessment = useApp((s) => (selectedId ? healthFor(s, selectedId) : undefined));
   const sensors = useApp((s) => s.sensors);
   const select = useApp((s) => s.selectComponent);
+  const selectSensor = useApp((s) => s.selectSensor);
+  const latest = useApp((s) => s.latest);
+  const sensorStatus = useApp((s) => s.sensorStatus);
+  const router = useRouter();
 
   if (!comp) {
     return (
@@ -104,27 +110,40 @@ export function ComponentPanel() {
       <Section title={`Sensor evidence · ${related.length}`}>
         {related.length ? (
           <ul className="space-y-1">
-            {related.map((s) => (
-              <li
-                key={s.sensor_id}
-                className="flex items-center justify-between rounded bg-surface-elevated/60 px-2 py-1.5 text-[12px]"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-fg">{s.name}</div>
-                  <div className="num truncate text-[10px] text-fg-3">{s.sensor_id}</div>
-                </div>
-                <div className="text-right">
-                  <div className="num text-fg-3">— {s.unit}</div>
-                  <div className="text-[10px] text-sim">{s.status}</div>
-                </div>
-              </li>
-            ))}
+            {related.map((s) => {
+              const st = sensorStatus[s.sensor_id] ?? "offline";
+              return (
+                <li key={s.sensor_id}>
+                  <button
+                    onClick={() => {
+                      selectSensor(s.sensor_id);
+                      router.push("/sensors");
+                    }}
+                    title="Open in sensor monitoring"
+                    className="flex w-full items-center justify-between gap-2 rounded bg-surface-elevated/60 px-2 py-1.5 text-left text-[12px] hover:bg-surface-elevated"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-fg">{s.name}</div>
+                      <div className="num truncate text-[10px] text-fg-3">{s.sensor_id}</div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="num text-fg">
+                        {formatValue(latest[s.sensor_id]?.value)} <span className="text-fg-3">{s.unit}</span>
+                      </div>
+                      <div className="text-[10px]" style={{ color: SENSOR_STATUS_META[st].hex }}>
+                        {SENSOR_STATUS_META[st].label}
+                      </div>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <EmptyState title="No sensors mapped to this component" />
         )}
         <p className="mt-2 text-[11px] text-fg-3">
-          Live readings arrive with the sensor simulator (Milestone 2).
+          Live simulated readings. Select a sensor to open its history.
         </p>
       </Section>
 

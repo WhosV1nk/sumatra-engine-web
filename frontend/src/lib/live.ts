@@ -1,0 +1,157 @@
+"use client";
+
+import { api } from "./api";
+import { SERIES_WINDOW_S, useApp, type Point } from "./store";
+import type { LiveEvent, SensorValue } from "./types";
+
+/**
+ * WebSocket client for /ws/vehicles/{id}/state (PRD §12.8).
+ *
+ * Next's dev rewrites don't proxy WebSockets, so the socket goes straight to the
+ * API origin. Override with NEXT_PUBLIC_SUMATRA_WS_ORIGIN (e.g. wss://api.example).
+ */
+
+let socket: WebSocket | null = null;
+let retry: ReturnType<typeof setTimeout> | null = null;
+let backoff = 1000;
+let wanted: string | null = null;
+
+function wsOrigin() {
+  const env = process.env.NEXT_PUBLIC_SUMATRA_WS_ORIGIN;
+  if (env) return env;
+  const proto = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${window.location.hostname}:8000`;
+}
+
+const isNum = (v: SensorValue): v is number => typeof v === "number" && Number.isFinite(v);
+
+function trim(points: Point[], now: number) {
+  const cutoff = now - SERIES_WINDOW_S;
+  let i = 0;
+  while (i < points.length && points[i].t < cutoff) i++;
+  return i ? points.slice(i) : points;
+}
+
+/** Fill chart buffers from REST history (on connect / reconnect). */
+async function backfill() {
+  const { sensors } = useApp.getState();
+  const results = await Promise.allSettled(
+    sensors.map((s) => api.sensorHistory(s.sensor_id, SERIES_WINDOW_S, SERIES_WINDOW_S * 10)),
+  );
+  const series: Record<string, Point[]> = {};
+  results.forEach((r) => {
+    if (r.status !== "fulfilled") return;
+    series[r.value.sensor_id] = r.value.samples.flatMap((s) =>
+      isNum(s.value) ? [{ t: s.t, v: s.value }] : [],
+    );
+  });
+  // Merge: keep any streamed points newer than the backfill.
+  useApp.setState((st) => {
+    const merged: Record<string, Point[]> = {};
+    for (const id of new Set([...Object.keys(series), ...Object.keys(st.series)])) {
+      const base = series[id] ?? [];
+      const lastT = base.at(-1)?.t ?? -Infinity;
+      merged[id] = base.concat((st.series[id] ?? []).filter((p) => p.t > lastT));
+    }
+    return { series: merged };
+  });
+}
+
+function handle(ev: LiveEvent) {
+  switch (ev.event_type) {
+    case "snapshot": {
+      const { simulation, sensor_state } = ev.payload;
+      const latest: Record<string, { t: number; value: SensorValue }> = {};
+      sensor_state.readings.forEach((r) => (latest[r.sensor_id] = { t: r.t, value: r.value }));
+      useApp.setState({
+        sim: simulation,
+        simTime: sensor_state.sim_time,
+        sensorStatus: sensor_state.statuses,
+        latest,
+        series: {},
+      });
+      void backfill();
+      return;
+    }
+    case "simulation_status": {
+      const { simulation, statuses } = ev.payload;
+      const wasReset = simulation.status === "idle" && simulation.sim_time === 0;
+      useApp.setState((st) => ({
+        sim: simulation,
+        sensorStatus: statuses,
+        simTime: simulation.sim_time,
+        vehicleState: st.vehicleState && {
+          ...st.vehicleState,
+          simulation_active: simulation.status === "running",
+          sensors_available: Object.values(statuses).filter((x) => x === "simulated" || x === "active")
+            .length,
+        },
+        ...(wasReset ? { latest: {}, series: {} } : {}),
+      }));
+      return;
+    }
+    case "sensor_update": {
+      const { samples, sim_time } = ev.payload;
+      if (!samples.length) return;
+      useApp.setState((st) => {
+        const add: Record<string, Point[]> = {};
+        for (const s of samples) {
+          for (const [id, v] of Object.entries(s.values)) {
+            if (isNum(v)) (add[id] ??= []).push({ t: s.t, v });
+          }
+        }
+        const series = { ...st.series };
+        for (const [id, pts] of Object.entries(add))
+          series[id] = trim((series[id] ?? []).concat(pts), sim_time);
+        const last = samples[samples.length - 1];
+        const latest = { ...st.latest };
+        for (const [id, v] of Object.entries(last.values)) latest[id] = { t: last.t, value: v };
+        return { series, latest, simTime: sim_time };
+      });
+      return;
+    }
+  }
+}
+
+function open(vehicleId: string) {
+  useApp.setState({ live: "connecting" });
+  const ws = new WebSocket(`${wsOrigin()}/ws/vehicles/${encodeURIComponent(vehicleId)}/state`);
+  socket = ws;
+  ws.onopen = () => {
+    backoff = 1000;
+    useApp.setState({ live: "open" });
+  };
+  ws.onmessage = (m) => {
+    try {
+      handle(JSON.parse(m.data as string) as LiveEvent);
+    } catch (e) {
+      console.error("bad live event", e);
+    }
+  };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    socket = null;
+    useApp.setState({ live: "closed" });
+    if (wanted) {
+      retry = setTimeout(() => wanted && open(wanted), backoff);
+      backoff = Math.min(backoff * 2, 8000);
+    }
+  };
+}
+
+export function connectLive(vehicleId: string) {
+  if (wanted === vehicleId && socket) return;
+  disconnectLive();
+  wanted = vehicleId;
+  open(vehicleId);
+}
+
+export function disconnectLive() {
+  wanted = null;
+  if (retry) clearTimeout(retry);
+  retry = null;
+  const ws = socket;
+  socket = null;
+  ws?.close();
+  useApp.setState({ live: "idle" });
+}

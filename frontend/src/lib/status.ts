@@ -1,4 +1,4 @@
-import type { HealthStatus } from "./types";
+import type { HealthStatus, SensorStatus } from "./types";
 
 // PRD §5.2 health colour logic. Always paired with a label in the UI.
 export const STATUS_META: Record<HealthStatus, { label: string; hex: string; glyph: string }> = {
@@ -8,3 +8,24 @@ export const STATUS_META: Record<HealthStatus, { label: string; hex: string; gly
   critical: { label: "Critical", hex: "#e5534b", glyph: "■" },
   unknown: { label: "Unknown", hex: "#7d8590", glyph: "○" },
 };
+
+// Sensor status palette (PRD §5.3). "No sensors" is for components with none mapped.
+export type SensorOverlayStatus = SensorStatus | "none";
+export const SENSOR_STATUS_META: Record<SensorOverlayStatus, { label: string; hex: string; glyph: string }> =
+  {
+    active: { label: "Active", hex: "#3fb950", glyph: "●" },
+    simulated: { label: "Simulated", hex: "#a78bdb", glyph: "◇" },
+    degraded: { label: "Degraded", hex: "#e0823d", glyph: "◆" },
+    offline: { label: "Offline", hex: "#7d8590", glyph: "○" },
+    invalid: { label: "Invalid", hex: "#e5534b", glyph: "✕" },
+    none: { label: "No sensors", hex: "#3a4048", glyph: "·" },
+  };
+
+const SEVERITY: SensorStatus[] = ["invalid", "offline", "degraded", "simulated", "active"];
+
+/** Worst status among a component's sensors; display aggregation only. */
+export function worstSensorStatus(statuses: (SensorStatus | undefined)[]): SensorOverlayStatus {
+  if (!statuses.length) return "none";
+  for (const s of SEVERITY) if (statuses.some((x) => (x ?? "offline") === s)) return s;
+  return "offline";
+}

@@ -4,7 +4,7 @@ import { TwinViewport } from "@/components/twin/TwinViewport";
 import { ComponentPanel } from "@/components/twin/ComponentPanel";
 import { CAMERA_PRESETS } from "@/components/twin/camera";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { STATUS_META } from "@/lib/status";
+import { SENSOR_STATUS_META, STATUS_META } from "@/lib/status";
 import { healthFor, useApp, type CameraView } from "@/lib/store";
 import type { HealthStatus } from "@/lib/types";
 
@@ -12,7 +12,7 @@ const OVERLAYS: { id: string; label: string; milestone?: string }[] = [
   { id: "none", label: "None" },
   { id: "health", label: "Health" },
   { id: "damage", label: "Damage", milestone: "M5" },
-  { id: "sensor", label: "Sensor status", milestone: "M2" },
+  { id: "sensor", label: "Sensor status" },
   { id: "anomaly", label: "Anomaly", milestone: "M3" },
   { id: "risk", label: "Predictive risk", milestone: "M4" },
 ];
@@ -164,6 +164,22 @@ export default function TwinPage() {
               {(Object.keys(STATUS_META) as HealthStatus[]).map((s) => (
                 <StatusBadge key={s} status={s} />
               ))}
+            </div>
+          ) : overlay === "sensor" ? (
+            <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-line bg-surface/90 px-2.5 py-2 text-[11px]">
+              {(Object.keys(SENSOR_STATUS_META) as (keyof typeof SENSOR_STATUS_META)[]).map((k) => (
+                <span
+                  key={k}
+                  className="flex items-center gap-1"
+                  style={{ color: SENSOR_STATUS_META[k].hex }}
+                >
+                  <span aria-hidden className="text-[9px]">
+                    {SENSOR_STATUS_META[k].glyph}
+                  </span>
+                  {SENSOR_STATUS_META[k].label}
+                </span>
+              ))}
+              <span className="text-fg-3">· worst status of each component&apos;s sensors</span>
             </div>
           ) : (
             <span />

@@ -122,7 +122,7 @@ export default function OverviewPage() {
               <div className="flex items-baseline gap-2">
                 <span className="num text-2xl">{vehicleState.sensors_available}</span>
                 <span className="text-[12px] text-fg-3">
-                  / {vehicleState.sensors_total} registered · status simulated
+                  / {vehicleState.sensors_total} sensors reporting
                 </span>
               </div>
               <div className="mt-2 flex gap-0.5">

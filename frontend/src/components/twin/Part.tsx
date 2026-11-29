@@ -4,7 +4,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, type React
 import * as THREE from "three";
 import type { ThreeEvent } from "@react-three/fiber";
 import { componentByNode, healthFor, useApp } from "@/lib/store";
-import { STATUS_META } from "@/lib/status";
+import { SENSOR_STATUS_META, STATUS_META, worstSensorStatus } from "@/lib/status";
 
 /**
  * A mapped region of the vehicle. Its `node` is the 3D node name from PRD §10.2;
@@ -50,6 +50,10 @@ export function Part({
 }) {
   const component = useApp((s) => componentByNode(s, node));
   const status = useApp((s) => (component ? healthFor(s, component.component_id)?.status : undefined));
+  // Primitive string selector: re-renders only when the aggregate changes.
+  const sensorStatus = useApp((s) =>
+    component ? worstSensorStatus(component.sensor_ids.map((sid) => s.sensorStatus[sid])) : "none",
+  );
   const overlay = useApp((s) => s.overlay);
   const xray = useApp((s) => s.xray);
   const selectedId = useApp((s) => s.selectedComponentId);
@@ -66,16 +70,23 @@ export function Part({
 
   const look = useMemo<PartLook>(() => {
     // Unmapped geometry (e.g. the body shell) keeps its base colour under overlays.
-    const overlayColor =
-      overlay === "health" && selectable ? new THREE.Color(STATUS_META[status ?? "unknown"].hex) : null;
+    let overlayColor: THREE.Color | null = null;
+    let overlayStrength = 1;
+    if (selectable && overlay === "health") {
+      overlayColor = new THREE.Color(STATUS_META[status ?? "unknown"].hex);
+      overlayStrength = OVERLAY_STRENGTH[status ?? "unknown"];
+    } else if (selectable && overlay === "sensor") {
+      overlayColor = new THREE.Color(SENSOR_STATUS_META[sensorStatus].hex);
+      overlayStrength = sensorStatus === "none" ? 0.7 : 0.9;
+    }
     return {
       overlayColor,
-      overlayStrength: OVERLAY_STRENGTH[status ?? "unknown"],
+      overlayStrength,
       emissive: isSelected ? 0.55 : isHovered ? 0.25 : 0,
       emissiveColor: isSelected || !overlayColor ? ACCENT : overlayColor,
       ghost,
     };
-  }, [overlay, status, isSelected, isHovered, ghost, selectable]);
+  }, [overlay, status, sensorStatus, isSelected, isHovered, ghost, selectable]);
 
   // Ghosted (x-ray) panels must not swallow clicks meant for internal components.
   const group = useRef<THREE.Group>(null);

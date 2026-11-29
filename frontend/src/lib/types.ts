@@ -63,8 +63,86 @@ export interface VehicleState {
   timestamp: string;
   status: HealthStatus;
   mode: string;
+  simulation_id: string;
   simulation_active: boolean;
   source: DataSource;
   sensors_total: number;
   sensors_available: number;
 }
+
+// --- Milestone 2: sensor simulation ---------------------------------------
+
+export type SensorValue = number | boolean | string | Record<string, unknown>;
+export type SimStatus = "idle" | "running" | "paused";
+
+export interface SensorReading {
+  sensor_id: string;
+  timestamp: string;
+  t: number;
+  value: SensorValue;
+  unit: string;
+  quality: string;
+  source: DataSource;
+}
+
+export interface SensorSample {
+  t: number;
+  value: SensorValue;
+}
+
+export interface SensorHistory {
+  sensor_id: string;
+  unit: string;
+  simulation_id: string;
+  sim_epoch: string | null;
+  downsampled: boolean;
+  samples: SensorSample[];
+}
+
+export interface SensorState {
+  vehicle_id: string;
+  simulation_id: string;
+  sim_time: number;
+  statuses: Record<string, SensorStatus>;
+  readings: SensorReading[];
+}
+
+export interface SimulationInfo {
+  simulation_id: string;
+  vehicle_id: string;
+  scenario_id: string;
+  mode: string;
+  status: SimStatus;
+  speed: number;
+  seed: number;
+  dt: number;
+  sim_time: number;
+  sim_epoch: string | null;
+  simulation_version: string;
+  source: DataSource;
+}
+
+/** PRD §12.8 WebSocket envelope. */
+export type LiveEvent =
+  | {
+      event_type: "snapshot";
+      timestamp: string;
+      vehicle_id: string;
+      payload: { simulation: SimulationInfo; sensor_state: SensorState };
+    }
+  | {
+      event_type: "simulation_status";
+      timestamp: string;
+      vehicle_id: string;
+      payload: { simulation: SimulationInfo; statuses: Record<string, SensorStatus> };
+    }
+  | {
+      event_type: "sensor_update";
+      timestamp: string;
+      vehicle_id: string;
+      payload: {
+        simulation_id: string;
+        sim_time: number;
+        samples: { t: number; values: Record<string, SensorValue> }[];
+      };
+    };

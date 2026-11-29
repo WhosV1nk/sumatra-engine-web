@@ -125,17 +125,20 @@ class Registry:
             components=[self.component_health(cid, now) for cid in self.components],
         )
 
-    def vehicle_state(self) -> VehicleState:
+    def vehicle_state(
+        self, simulation_id: str, simulation_active: bool, statuses: dict[str, SensorStatus]
+    ) -> VehicleState:
         health = self.vehicle_health()
         available = sum(
-            s.status in (SensorStatus.active, SensorStatus.simulated) for s in self.sensors.values()
+            st in (SensorStatus.active, SensorStatus.simulated) for st in statuses.values()
         )
         return VehicleState(
             vehicle_id=self.vehicle.vehicle_id,
             timestamp=health.timestamp,
             status=health.status,
             mode="normal",
-            simulation_active=False,  # sensor simulation arrives in Milestone 2
+            simulation_id=simulation_id,
+            simulation_active=simulation_active,
             source=DataSource.simulation,
             sensors_total=len(self.sensors),
             sensors_available=available,
