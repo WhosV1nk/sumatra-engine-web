@@ -35,6 +35,12 @@ frontend/   Next.js 16 · React 19 · TypeScript strict · Tailwind 4 · React T
 docs/       sprint notes, component mapping, API contract
 ```
 
+## Deploy
+
+Frontend on **Vercel**, backend on **Render** (a Docker container: the live simulation needs a long-running process
+and WebSockets, which Vercel's serverless functions can't host). Step-by-step guide:
+[docs/deployment.md](docs/deployment.md).
+
 ## Run locally
 
 Backend (port 8000):
@@ -54,8 +60,8 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Override the backend origin with `SUMATRA_API_ORIGIN` (REST proxy) and
-`NEXT_PUBLIC_SUMATRA_WS_ORIGIN` (the WebSocket connects straight to the API, by default `ws://<host>:8000`).
+Open http://localhost:3000. No environment variables are needed locally. See `frontend/.env.example` and
+`backend/.env.example` for the deployment settings.
 
 ## Checks
 

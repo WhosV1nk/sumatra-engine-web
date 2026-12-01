@@ -14,12 +14,15 @@ from fastapi import (
     FastAPI,
     HTTPException,
     Query,
+    Request,
     Response,
     WebSocket,
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from . import security
 from .crash.runner import CrashConflict, CrashRunner
 from .registry import Registry, get_registry
 from .schemas import (
@@ -91,9 +94,19 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="SUMATRA API", version=API_VERSION, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_proxy_secret(request: Request, call_next):
+    """Deployment access control (see app/security.py). Inner to CORS."""
+    if not security.request_allowed(request.url.path, request.headers.get(security.SECRET_HEADER)):
+        return JSONResponse({"detail": "missing or invalid proxy credentials"}, status_code=401)
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("SUMATRA_CORS_ORIGINS", "http://localhost:3000").split(","),
+    allow_origins=[o.strip() for o in os.getenv("SUMATRA_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()],
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     expose_headers=["X-Total-Count"],
     allow_headers=["*"],
@@ -605,8 +618,12 @@ app.include_router(api)
 
 
 @app.websocket("/ws/vehicles/{vehicle_id}/state")
-async def vehicle_state_ws(ws: WebSocket, vehicle_id: str):
-    # TODO(auth): authenticate before accept once roles land (PRD §16).
+async def vehicle_state_ws(ws: WebSocket, vehicle_id: str, token: str | None = None):
+    # Deployment access control: signed short-lived token when SUMATRA_PROXY_SECRET is set.
+    # TODO(auth): replace with real authentication once roles land (PRD §16).
+    if not security.ws_token_valid(token, vehicle_id):
+        await ws.close(code=4401)
+        return
     live = get_live()
     if vehicle_id != live.vehicle_id:
         await ws.close(code=4404)

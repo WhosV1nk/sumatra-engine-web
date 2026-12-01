@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
-// The browser calls /api/v1/* on the Next origin; Next proxies to FastAPI.
-// No API secrets live in the frontend (PRD §16.1).
-const API_ORIGIN = process.env.SUMATRA_API_ORIGIN ?? "http://127.0.0.1:8000";
-
+// API calls go through the server-side proxy in src/app/api/v1/[...path]/route.ts,
+// configured at runtime by SUMATRA_API_ORIGIN / SUMATRA_PROXY_SECRET (see docs/deployment.md).
+// No API secrets live in browser code (PRD §16.1).
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -14,9 +13,6 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
-  },
-  async rewrites() {
-    return [{ source: "/api/v1/:path*", destination: `${API_ORIGIN}/api/v1/:path*` }];
   },
 };
 

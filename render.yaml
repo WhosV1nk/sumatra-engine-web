@@ -1,0 +1,27 @@
+# Render Blueprint for the SUMATRA backend (https://render.com/docs/blueprint-spec).
+# The Next.js frontend is deployed separately on Vercel (see docs/deployment.md).
+services:
+  - type: web
+    name: sumatra-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      # Shared with Vercel (server-side only). Render generates it; copy it into Vercel.
+      - key: SUMATRA_PROXY_SECRET
+        generateValue: true
+      # Your Vercel URL(s), comma-separated, e.g. https://sumatra.vercel.app
+      - key: SUMATRA_CORS_ORIGINS
+        sync: false
+      - key: SUMATRA_DB
+        value: /data/sumatra.db
+    # Free instances have no persistent disk: incidents reset on restart/redeploy.
+    # On a paid plan, uncomment to keep them:
+    # disk:
+    #   name: sumatra-data
+    #   mountPath: /data
+    #   sizeGB: 1

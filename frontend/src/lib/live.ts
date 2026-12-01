@@ -16,11 +16,20 @@ let retry: ReturnType<typeof setTimeout> | null = null;
 let backoff = 1000;
 let wanted: string | null = null;
 
-function wsOrigin() {
-  const env = process.env.NEXT_PUBLIC_SUMATRA_WS_ORIGIN;
-  if (env) return env;
-  const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${window.location.hostname}:8000`;
+let generation = 0; // invalidates in-flight connection attempts
+
+/**
+ * Where to connect and, when the backend is protected, a short-lived signed
+ * token: both come from the Next.js server (src/app/api/ws-token/route.ts),
+ * so the browser never holds the deployment secret.
+ */
+async function wsTarget(vehicleId: string): Promise<string> {
+  const res = await fetch(`/api/ws-token?vehicle_id=${encodeURIComponent(vehicleId)}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`ws-token HTTP ${res.status}`);
+  const { ws_origin, token } = (await res.json()) as { ws_origin: string; token: string | null };
+  const origin = process.env.NEXT_PUBLIC_SUMATRA_WS_ORIGIN || ws_origin;
+  const qs = token ? `?token=${encodeURIComponent(token)}` : "";
+  return `${origin}/ws/vehicles/${encodeURIComponent(vehicleId)}/state${qs}`;
 }
 
 const isNum = (v: SensorValue): v is number => typeof v === "number" && Number.isFinite(v);
@@ -160,9 +169,27 @@ function handle(ev: LiveEvent) {
   }
 }
 
-function open(vehicleId: string) {
+function scheduleRetry() {
+  if (!wanted) return;
+  const target = wanted;
+  retry = setTimeout(() => wanted === target && void open(target), backoff);
+  backoff = Math.min(backoff * 2, 8000);
+}
+
+async function open(vehicleId: string) {
+  const gen = ++generation;
   useApp.setState({ live: "connecting" });
-  const ws = new WebSocket(`${wsOrigin()}/ws/vehicles/${encodeURIComponent(vehicleId)}/state`);
+  let url: string;
+  try {
+    url = await wsTarget(vehicleId); // fresh token on every (re)connect
+  } catch {
+    if (gen !== generation) return;
+    useApp.setState({ live: "closed" });
+    scheduleRetry();
+    return;
+  }
+  if (gen !== generation || wanted !== vehicleId) return; // superseded meanwhile
+  const ws = new WebSocket(url);
   socket = ws;
   ws.onopen = () => {
     backoff = 1000;
@@ -179,22 +206,20 @@ function open(vehicleId: string) {
     if (socket !== ws) return;
     socket = null;
     useApp.setState({ live: "closed" });
-    if (wanted) {
-      retry = setTimeout(() => wanted && open(wanted), backoff);
-      backoff = Math.min(backoff * 2, 8000);
-    }
+    scheduleRetry();
   };
 }
 
 export function connectLive(vehicleId: string) {
-  if (wanted === vehicleId && socket) return;
+  if (wanted === vehicleId && (socket || useApp.getState().live === "connecting")) return;
   disconnectLive();
   wanted = vehicleId;
-  open(vehicleId);
+  void open(vehicleId);
 }
 
 export function disconnectLive() {
   wanted = null;
+  generation++;
   if (retry) clearTimeout(retry);
   retry = null;
   const ws = socket;
